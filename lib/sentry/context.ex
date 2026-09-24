@@ -148,6 +148,7 @@ defmodule Sentry.Context do
   @tags_key :tags
   @extra_key :extra
   @request_key :request
+  @request_localhost_key {__MODULE__, :request_localhost}
   @breadcrumbs_key :breadcrumbs
   @attachments_key :attachments
 
@@ -330,6 +331,17 @@ defmodule Sentry.Context do
     set_context(@request_key, request_context)
   end
 
+  @doc false
+  @spec put_request_localhost(boolean()) :: :ok
+  def put_request_localhost(localhost?) when is_boolean(localhost?) do
+    Process.put(@request_localhost_key, localhost?)
+    :ok
+  end
+
+  @doc false
+  @spec request_localhost?() :: boolean()
+  def request_localhost?, do: Process.get(@request_localhost_key, false)
+
   @doc """
   Clears all existing context for the current process.
 
@@ -345,6 +357,7 @@ defmodule Sentry.Context do
   """
   @spec clear_all() :: :ok
   def clear_all do
+    Process.delete(@request_localhost_key)
     :logger.update_process_metadata(%{@logger_metadata_key => %{}})
   end
 

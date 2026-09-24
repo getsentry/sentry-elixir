@@ -49,12 +49,15 @@ defmodule Sentry.Metric do
   This adds Sentry-specific attributes like environment, release, SDK info, and server name.
   Per the Sentry Metrics spec, default attributes should be attached before the
   `before_send_metric` callback is applied (step 5 before step 6).
+
+  *Changed in 14.0.0:* adds `"sentry.is_localhost"`.
   """
   @spec attach_default_attributes(t()) :: t()
   def attach_default_attributes(%__MODULE__{} = metric) do
     default_attrs = %{
       "sentry.sdk.name" => "sentry.elixir",
-      "sentry.sdk.version" => @sdk_version
+      "sentry.sdk.version" => @sdk_version,
+      "sentry.is_localhost" => Sentry.Context.request_localhost?()
     }
 
     # Add optional attributes if configured
