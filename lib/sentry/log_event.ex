@@ -182,15 +182,18 @@ defmodule Sentry.LogEvent do
   end
 
   # Replace %s placeholders with parameter values (positional)
+  # The template is split before substituting, so %s markers found inside parameter
+  # values are left untouched.
   defp interpolate_positional_placeholders(template, parameters) do
-    {result, _remaining} =
-      Enum.reduce(parameters, {template, parameters}, fn param, {tmpl, [_ | rest]} ->
-        param_str = to_string_for_interpolation(param)
-        new_tmpl = String.replace(tmpl, "%s", param_str, global: false)
-        {new_tmpl, rest}
+    [head | parts] = String.split(template, "%s")
+
+    {iodata, _remaining} =
+      Enum.map_reduce(parts, parameters, fn
+        part, [param | rest] -> {[to_string_for_interpolation(param), part], rest}
+        part, [] -> {["%s", part], []}
       end)
 
-    result
+    IO.iodata_to_binary([head | iodata])
   end
 
   # Replace %{key} placeholders with parameter values (named)
