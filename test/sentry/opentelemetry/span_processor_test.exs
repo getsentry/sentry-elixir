@@ -151,6 +151,36 @@ defmodule Sentry.Opentelemetry.SpanProcessorTest do
     assert_valid_trace_id(child_span_two["trace_id"])
   end
 
+  test "keeps an incoming baggage on the span records only within its size limit" do
+    put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+
+    for {baggage, kept} <- [
+          {"sentry-trace_id=#{String.duplicate("a", 32)},sentry-sampled=true", :header},
+          {"sentry-trace_id=#{String.duplicate("a", 32)}," <> String.duplicate("x", 8192), nil}
+        ] do
+      carrier = %{
+        "sentry-trace" => "#{String.duplicate("a", 32)}-#{String.duplicate("b", 16)}-1",
+        "baggage" => baggage
+      }
+
+      getter = fn key, carrier -> Map.get(carrier, key, :undefined) end
+
+      token =
+        :otel_ctx.get_current()
+        |> Sentry.OpenTelemetry.Propagator.extract(carrier, nil, getter, [])
+        |> :otel_ctx.attach()
+
+      Tracer.with_span "job.run" do
+        span_id = :otel_span.hex_span_id(Tracer.current_span_ctx())
+        record = SpanStorage.get_span(span_id)
+
+        assert record.baggage == if(kept == :header, do: baggage, else: nil)
+      end
+
+      :otel_ctx.detach(token)
+    end
+  end
+
   @tag span_storage: true
   test "removes span records from storage after sending a transaction", %{
     table_name: table_name,

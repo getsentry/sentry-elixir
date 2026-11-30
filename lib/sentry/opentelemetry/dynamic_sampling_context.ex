@@ -14,6 +14,13 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     @sentry_baggage_prefix "sentry-"
 
+    # The limits of the W3C Baggage specification (https://www.w3.org/TR/baggage/#limits).
+    # The header and the context parsed from it are kept in memory for the
+    # trace's lifetime, so an untrusted header needs a bound; the limits
+    # count every vendor's members, as the specification does.
+    @max_baggage_bytes 8192
+    @max_baggage_members 64
+
     @doc """
     The context of the trace this span record heads: the sampler's decision,
     read from the record's tracestate, and this SDK's identity.
@@ -41,22 +48,42 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     is ("frozen"): the `sentry-` members, percent-decoded, without their
     properties. `nil` when the baggage carries no Sentry context: a trace ID
     is the least one has, and this SDK's own propagator sends a baggage of
-    only `sentry-org_id` when it heads a trace.
+    only `sentry-org_id` when it heads a trace. A baggage past the W3C limits
+    (8,192 bytes, 64 members) is no context either.
     """
     @spec from_baggage(String.t() | nil) :: t() | nil
-    def from_baggage(nil), do: nil
+    def from_baggage(baggage) do
+      with baggage when is_binary(baggage) <- accept_baggage(baggage) do
+        members_context(String.split(baggage, ","))
+      end
+    end
 
-    def from_baggage(baggage) when is_binary(baggage) do
-      context =
-        for member <- String.split(baggage, ","),
-            [key, value] <- [String.split(member, "=", parts: 2)],
-            @sentry_baggage_prefix <> name <- [String.trim(key)],
-            name != "" and String.valid?(name),
-            {:ok, decoded} <- [decode(value)],
-            into: %{},
-            do: {name, decoded}
+    @doc """
+    The baggage header when it is within the W3C size limit, `nil` past it:
+    the span processor keeps the header on the stored span records of a
+    continued trace until their transaction is sent, so an oversized one is
+    dropped before it is stored.
+    """
+    @spec accept_baggage(String.t() | nil) :: String.t() | nil
+    def accept_baggage(baggage)
+        when is_binary(baggage) and byte_size(baggage) <= @max_baggage_bytes,
+        do: baggage
 
-      if Map.has_key?(context, "trace_id"), do: context
+    def accept_baggage(_oversized_or_nil), do: nil
+
+    defp members_context(members) do
+      if length(members) <= @max_baggage_members do
+        context =
+          for member <- members,
+              [key, value] <- [String.split(member, "=", parts: 2)],
+              @sentry_baggage_prefix <> name <- [String.trim(key)],
+              name != "" and String.valid?(name),
+              {:ok, decoded} <- [decode(value)],
+              into: %{},
+              do: {name, decoded}
+
+        if Map.has_key?(context, "trace_id"), do: context
+      end
     end
 
     # The value comes from an untrusted header: one that is no UTF-8 after

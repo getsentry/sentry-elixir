@@ -33,8 +33,9 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       # dynamic sampling context in its baggage header, which the propagator
       # keeps in the context. The span start is the only point where that
       # context is reachable, so the header is kept on the stored span record
-      # from here on (see keep_baggage/1).
-      span_record = %{SpanRecord.new(otel_span) | baggage: Propagator.incoming_baggage(ctx)}
+      # from here on, within its size limit (see keep_baggage/1).
+      baggage = ctx |> Propagator.incoming_baggage() |> DynamicSamplingContext.accept_baggage()
+      span_record = %{SpanRecord.new(otel_span) | baggage: baggage}
       SpanStorage.store_span(span_record)
       otel_span
     end
@@ -199,7 +200,11 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
           transaction = build_transaction(span_record, child_span_records, opts)
 
           :ok =
-            SpanStorage.mark_spans_sent(finalized_span_ids, transaction.dynamic_sampling_context)
+            SpanStorage.mark_transaction_sent(
+              finalized_span_ids,
+              span_record.trace_id,
+              transaction.dynamic_sampling_context
+            )
 
           send_transaction(transaction)
         end
@@ -300,7 +305,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     defp sent_context(span_record, opts) do
       if Keyword.get(opts, :parent_already_sent?, false) do
-        SpanStorage.sent_span_context(span_record.parent_span_id)
+        SpanStorage.sent_trace_context(span_record.trace_id)
       end
     end
 

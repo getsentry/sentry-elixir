@@ -132,6 +132,27 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
              }
     end
 
+    test "is this service's own when the baggage is past the W3C limits", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace(
+        "sentry-trace_id=#{@trace_id},sentry-sample_rate=0.25," <>
+          Enum.map_join(1..70, ",", &"sentry-member_#{&1}=#{String.duplicate("x", 200)}")
+      )
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"trace_id" => @trace_id, "sample_rate" => "1.0", "transaction" => "job.run"} =
+               trace
+
+      refute Map.has_key?(trace, "member_1")
+    end
+
     test "is this service's own when the baggage carries no Sentry entries", %{bypass: bypass} do
       put_test_config(environment_name: "test", traces_sample_rate: 1.0)
       ref = setup_bypass_envelope_collector(bypass, type: "transaction")

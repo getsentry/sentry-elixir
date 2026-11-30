@@ -349,28 +349,35 @@ defmodule Sentry.OpenTelemetry.SpanStorageTest do
 
   describe "sent span markers" do
     @tag span_storage: true
-    test "span_sent? reflects mark_spans_sent", %{table_name: table_name} do
+    test "span_sent? reflects mark_transaction_sent", %{table_name: table_name} do
       refute SpanStorage.span_sent?("span1", table_name: table_name)
 
-      SpanStorage.mark_spans_sent(["span1"], nil, table_name: table_name)
+      SpanStorage.mark_transaction_sent(["span1"], "abc", %{}, table_name: table_name)
 
       assert SpanStorage.span_sent?("span1", table_name: table_name)
     end
 
     @tag span_storage: true
-    test "sent_span_context returns the context the spans were sent with",
+    test "sent_trace_context is the context of the trace's latest send, one row per trace",
          %{table_name: table_name} do
-      context = %{"trace_id" => "abc", "sample_rate" => "0.5"}
+      first = %{"trace_id" => "abc", "transaction" => "first"}
+      later = %{"trace_id" => "abc", "transaction" => "later"}
 
-      SpanStorage.mark_spans_sent(["sent_root", "sent_child"], context, table_name: table_name)
-      SpanStorage.mark_spans_sent(["sent_without"], nil, table_name: table_name)
-      SpanStorage.mark_spans_excluded(["excluded"], table_name: table_name)
+      SpanStorage.mark_transaction_sent(["root", "child"], "abc", first, table_name: table_name)
+      SpanStorage.mark_transaction_sent(["later_root"], "abc", later, table_name: table_name)
 
-      assert SpanStorage.sent_span_context("sent_root", table_name: table_name) == context
-      assert SpanStorage.sent_span_context("sent_child", table_name: table_name) == context
-      assert SpanStorage.sent_span_context("sent_without", table_name: table_name) == nil
-      assert SpanStorage.sent_span_context("excluded", table_name: table_name) == nil
-      assert SpanStorage.sent_span_context("unknown", table_name: table_name) == nil
+      assert SpanStorage.sent_trace_context("abc", table_name: table_name) == later
+      assert SpanStorage.sent_trace_context("unknown", table_name: table_name) == nil
+      assert :ets.select_count(table_name, [{{{:sent_trace, :_}, :_, :_}, [], [true]}]) == 1
+
+      assert [
+               {{:sent_span, "child"}, _, :sent},
+               {{:sent_span, "later_root"}, stored_at, :sent},
+               {{:sent_span, "root"}, _, :sent}
+             ] = :ets.match_object(table_name, {{:sent_span, :_}, :_, :_})
+
+      assert [{{:sent_trace, "abc"}, ^stored_at, ^later}] =
+               :ets.lookup(table_name, {:sent_trace, "abc"})
     end
 
     @tag span_storage: true
@@ -388,16 +395,35 @@ defmodule Sentry.OpenTelemetry.SpanStorageTest do
     end
 
     @tag span_storage: true
-    test "markers expire after their TTL", %{table_name: table_name, server_name: server_name} do
+    test "markers and trace contexts expire after their TTL",
+         %{table_name: table_name, server_name: server_name} do
       old_time = System.system_time(:second) - 6 * 60
-      :ets.insert(table_name, {{:sent_span, "old_marker"}, old_time, {:sent, nil}})
+      :ets.insert(table_name, {{:sent_span, "old_marker"}, old_time, :sent})
+      :ets.insert(table_name, {{:sent_trace, "old_trace"}, old_time, %{"trace_id" => "old"}})
+      :ets.insert(table_name, {{:sent_trace, "resent"}, old_time, %{"trace_id" => "resent"}})
 
-      SpanStorage.mark_spans_sent(["fresh_marker"], nil, table_name: table_name)
+      SpanStorage.mark_transaction_sent(["fresh_marker"], "fresh", %{"trace_id" => "fresh"},
+        table_name: table_name
+      )
+
+      SpanStorage.mark_transaction_sent(["resent_marker"], "resent", %{"trace_id" => "later"},
+        table_name: table_name
+      )
 
       run_cleanup(server_name)
 
       refute SpanStorage.span_sent?("old_marker", table_name: table_name)
       assert SpanStorage.span_sent?("fresh_marker", table_name: table_name)
+      assert SpanStorage.sent_trace_context("old_trace", table_name: table_name) == nil
+
+      assert SpanStorage.sent_trace_context("fresh", table_name: table_name) == %{
+               "trace_id" => "fresh"
+             }
+
+      # A later send of the trace rewrites the row.
+      assert SpanStorage.sent_trace_context("resent", table_name: table_name) == %{
+               "trace_id" => "later"
+             }
     end
   end
 

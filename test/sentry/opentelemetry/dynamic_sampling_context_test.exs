@@ -31,11 +31,41 @@ defmodule Sentry.OpenTelemetry.DynamicSamplingContextTest do
              ) == %{"trace_id" => "abc", "user" => "%zz%"}
     end
 
+    test "is nil past 8,192 bytes, the W3C Baggage size limit" do
+      prefix = "sentry-trace_id=abc,sentry-transaction="
+      at_limit = prefix <> String.duplicate("x", 8192 - byte_size(prefix))
+      assert byte_size(at_limit) == 8192
+      assert DynamicSamplingContext.from_baggage(at_limit)["trace_id"] == "abc"
+      assert DynamicSamplingContext.from_baggage(at_limit <> "x") == nil
+    end
+
+    test "is nil past 64 members of any vendor, the W3C Baggage count limit" do
+      members = Enum.map(1..63, &"sentry-k#{&1}=v")
+
+      assert DynamicSamplingContext.from_baggage(
+               Enum.join(["sentry-trace_id=abc" | members], ",")
+             )["trace_id"] == "abc"
+
+      assert DynamicSamplingContext.from_baggage(
+               Enum.join(["sentry-trace_id=abc", "a=b" | members], ",")
+             ) == nil
+    end
+
     test "is nil without a trace ID, the least a context has" do
       assert DynamicSamplingContext.from_baggage("sentry-org_id=42") == nil
       assert DynamicSamplingContext.from_baggage("other-vendor=x") == nil
       assert DynamicSamplingContext.from_baggage("") == nil
       assert DynamicSamplingContext.from_baggage(nil) == nil
+    end
+  end
+
+  describe "accept_baggage/1" do
+    test "is the baggage up to 8,192 bytes and nil past that" do
+      at_limit = String.duplicate("x", 8192)
+
+      assert DynamicSamplingContext.accept_baggage(at_limit) == at_limit
+      assert DynamicSamplingContext.accept_baggage(at_limit <> "x") == nil
+      assert DynamicSamplingContext.accept_baggage(nil) == nil
     end
   end
 
