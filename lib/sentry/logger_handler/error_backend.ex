@@ -120,7 +120,14 @@ defmodule Sentry.LoggerHandler.ErrorBackend do
          sentry_opts,
          config
        ) do
-    string_message = format |> :io_lib.format(format_args) |> IO.chardata_to_string()
+    # :io_lib.format/2 reads binary formats byte by byte, so pass it a charlist
+    string_message =
+      format
+      |> IO.chardata_to_string()
+      |> String.to_charlist()
+      |> :io_lib.format(format_args)
+      |> IO.chardata_to_string()
+
     log_from_crash_reason(log_event.meta[:crash_reason], string_message, sentry_opts, config)
   end
 

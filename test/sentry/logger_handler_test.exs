@@ -217,6 +217,19 @@ defmodule Sentry.LoggerHandlerTest do
     end
 
     @tag handler_config: %{capture_log_messages: true}
+    test "formats non-ASCII binary format strings", %{sender_ref: ref} do
+      :logger.error("café request failed: ~p", [:timeout])
+
+      assert_receive {^ref, event}
+      assert event.message.formatted == "café request failed: timeout"
+
+      :logger.error(~c"café request failed: ~p", [:timeout])
+
+      assert_receive {^ref, charlist_event}
+      assert charlist_event.message.formatted == "café request failed: timeout"
+    end
+
+    @tag handler_config: %{capture_log_messages: true}
     test "support structured logs keyword", %{sender_ref: ref} do
       Logger.error(foo: "bar")
 
