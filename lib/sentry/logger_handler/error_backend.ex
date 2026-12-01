@@ -120,11 +120,18 @@ defmodule Sentry.LoggerHandler.ErrorBackend do
          sentry_opts,
          config
        ) do
-    # :io_lib.format/2 reads binary formats byte by byte, so pass it a charlist
+    # :io_lib.format/2 reads a UTF-8 binary byte by byte. Atoms and other
+    # io:format() values (charlists, non-UTF-8 binaries) are left unchanged:
+    # converting them raises, and the handler rescue drops the event.
+    format =
+      if is_binary(format) and String.valid?(format) do
+        String.to_charlist(format)
+      else
+        format
+      end
+
     string_message =
       format
-      |> IO.chardata_to_string()
-      |> String.to_charlist()
       |> :io_lib.format(format_args)
       |> IO.chardata_to_string()
 
