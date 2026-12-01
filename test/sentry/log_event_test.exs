@@ -29,6 +29,20 @@ defmodule Sentry.LogEventTest do
       assert result.parameters == ["Jane", "NYC"]
     end
 
+    test "formats Erlang format messages given as binaries" do
+      log_event = %{
+        level: :info,
+        msg: {"café request failed: ~p", [:timeout]},
+        meta: %{time: 1_000_000_000}
+      }
+
+      result = LogEvent.from_logger_event(log_event, %{})
+
+      assert result.body == "café request failed: timeout"
+      assert result.template == "café request failed: ~p"
+      assert result.parameters == ["timeout"]
+    end
+
     test "does not interpolate %s markers found inside parameter values" do
       log_event = %{
         level: :info,

@@ -251,9 +251,10 @@ defmodule Sentry.LogEvent do
 
   # Erlang format string with args - capture as template
   defp extract_message_with_template({format, args}, _user_params)
-       when is_list(format) and is_list(args) do
-    body = format |> :io_lib.format(args) |> IO.chardata_to_string()
+       when (is_list(format) or is_binary(format)) and is_list(args) do
     template = IO.chardata_to_string(format)
+    # :io_lib.format/2 reads binary formats byte by byte, so pass it a charlist
+    body = template |> String.to_charlist() |> :io_lib.format(args) |> IO.chardata_to_string()
     processed_params = Enum.map(args, &sanitize_attribute_value/1)
     {body, template, processed_params}
   end
