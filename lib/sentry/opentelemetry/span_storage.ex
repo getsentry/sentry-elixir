@@ -16,7 +16,9 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     # sent transaction, so they are far more numerous than the in-progress
     # records kept under @span_ttl and are retained for a much shorter window.
     # A span finishing after its parent's marker expired can no longer be
-    # attached to anything and is discarded with a debug log.
+    # attached to anything and is discarded with a debug log. The dynamic
+    # sampling context a sent transaction went out with is kept beside the
+    # markers, once per trace, for the same window.
     @sent_span_ttl 5 * 60
 
     @spec start_link(keyword()) :: GenServer.on_start()
@@ -61,9 +63,28 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       end
     end
 
-    @spec mark_spans_sent([String.t()], keyword()) :: :ok
-    def mark_spans_sent(span_ids, opts \\ []) do
-      mark_spans(span_ids, :sent, opts)
+    @doc """
+    Marks the spans of a sent transaction and keeps the dynamic sampling
+    context it went out with, one row per trace: a span that ends after its
+    transaction was sent is reported as a follow-up transaction of the same
+    trace, which has to carry the same context (the context is frozen once
+    sent). Every send of the trace rewrites the row, so a late span gets the
+    context of the trace's latest transaction, the one it most likely
+    belongs to. Row and markers are written together, with one timestamp,
+    so a span that sees its parent's marker finds the row and the row never
+    expires before the markers.
+    """
+    @spec mark_transaction_sent([String.t()], String.t(), map(), keyword()) :: :ok
+    def mark_transaction_sent(span_ids, trace_id, dynamic_sampling_context, opts \\ []) do
+      table_name = Keyword.get(opts, :table_name, default_table_name())
+      stored_at = System.system_time(:second)
+
+      :ets.insert(table_name, [
+        {{:sent_trace, trace_id}, stored_at, dynamic_sampling_context}
+        | Enum.map(span_ids, &{{:sent_span, &1}, stored_at, :sent})
+      ])
+
+      :ok
     end
 
     @spec mark_spans_excluded([String.t()], keyword()) :: :ok
@@ -94,6 +115,21 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       case :ets.lookup(table_name, {:sent_span, span_id}) do
         [{{:sent_span, ^span_id}, _stored_at, :excluded}] -> true
         _other -> false
+      end
+    end
+
+    @doc """
+    The dynamic sampling context the trace's latest transaction went out
+    with, or `nil` when none was sent from this node within the markers'
+    window.
+    """
+    @spec sent_trace_context(String.t(), keyword()) :: map() | nil
+    def sent_trace_context(trace_id, opts \\ []) do
+      table_name = Keyword.get(opts, :table_name, default_table_name())
+
+      case :ets.lookup(table_name, {:sent_trace, trace_id}) do
+        [{{:sent_trace, ^trace_id}, _stored_at, context}] -> context
+        [] -> nil
       end
     end
 
@@ -137,6 +173,26 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
       case :ets.lookup(table_name, {:root_span, span_id}) do
         [{{:root_span, ^span_id}, span, _stored_at}] -> span
+        [] -> nil
+      end
+    end
+
+    @doc """
+    The stored record of a span whose parent is known, by a direct lookup of
+    its key; `nil` when it is not stored. `get_span/2` finds a span by its ID
+    alone, at the price of a table scan for child spans.
+    """
+    @spec lookup_span(String.t(), String.t() | nil, keyword()) :: SpanRecord.t() | nil
+    def lookup_span(span_id, parent_span_id, opts \\ []) do
+      table_name = Keyword.get(opts, :table_name, default_table_name())
+
+      key =
+        if parent_span_id == nil,
+          do: {:root_span, span_id},
+          else: {:child_span, parent_span_id, span_id}
+
+      case :ets.lookup(table_name, key) do
+        [{^key, span, _stored_at}] -> span
         [] -> nil
       end
     end
@@ -262,7 +318,8 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       sent_cutoff_time = now - @sent_span_ttl
 
       sent_match_spec = [
-        {{{:sent_span, :_}, :"$1", :_}, [{:<, :"$1", sent_cutoff_time}], [true]}
+        {{{:sent_span, :_}, :"$1", :_}, [{:<, :"$1", sent_cutoff_time}], [true]},
+        {{{:sent_trace, :_}, :"$1", :_}, [{:<, :"$1", sent_cutoff_time}], [true]}
       ]
 
       :ets.select_delete(table_name, sent_match_spec)
