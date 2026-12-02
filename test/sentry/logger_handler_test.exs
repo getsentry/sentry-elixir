@@ -217,6 +217,41 @@ defmodule Sentry.LoggerHandlerTest do
     end
 
     @tag handler_config: %{capture_log_messages: true}
+    test "formats non-ASCII binary format strings", %{sender_ref: ref, handler_name: handler_name} do
+      :logger.error("café request failed: ~p", [:timeout])
+
+      assert_receive {^ref, event}
+      assert event.message.formatted == "café request failed: timeout"
+
+      :logger.error(~c"café request failed: ~p", [:timeout])
+
+      assert_receive {^ref, charlist_event}
+      assert charlist_event.message.formatted == "café request failed: timeout"
+
+      # :logger turns an atom format into a charlist before handlers see it.
+      # io:format() still allows an atom, so deliver that shape directly.
+      {:ok, handler_config} = :logger.get_handler_config(handler_name)
+
+      :ok =
+        Sentry.LoggerHandler.log(
+          %{
+            level: :error,
+            msg: {:hello, []},
+            meta: %{time: System.system_time(:microsecond)}
+          },
+          handler_config
+        )
+
+      assert_receive {^ref, atom_event}
+      assert atom_event.message.formatted == "hello"
+
+      :logger.error(<<0xE9, " request failed: ~p">>, [:timeout])
+
+      assert_receive {^ref, latin1_event}
+      assert latin1_event.message.formatted == "é request failed: timeout"
+    end
+
+    @tag handler_config: %{capture_log_messages: true}
     test "support structured logs keyword", %{sender_ref: ref} do
       Logger.error(foo: "bar")
 
