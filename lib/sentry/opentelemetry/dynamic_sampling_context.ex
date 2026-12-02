@@ -4,7 +4,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     # The dynamic sampling context (DSC) a transaction envelope carries in its
     # `trace` header, so that Sentry can extrapolate counts from the client
     # sample rate and sample server-side consistently:
-    # https://develop.sentry.dev/sdk/telemetry/traces/dynamic-sampling-context/
+    # https://develop.sentry.dev/sdk/foundations/trace-propagation/dynamic-sampling-context/
 
     alias Sentry.Config
     alias Sentry.OpenTelemetry.Sampler
@@ -46,15 +46,18 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     @doc """
     The context a continued trace arrived with in its `baggage` header, as it
     is ("frozen"): the `sentry-` members, percent-decoded, without their
-    properties. `nil` when the baggage carries no Sentry context: a trace ID
-    is the least one has, and this SDK's own propagator sends a baggage of
-    only `sentry-org_id` when it heads a trace. A baggage past the W3C limits
-    (8,192 bytes, 64 members) is no context either.
+    properties. `nil` when the baggage carries no context of the
+    transaction's trace: its trace ID must be `trace_id`, the trace ID of the
+    transaction (it "MUST match the trace id of the submitted transaction
+    item", per the specification linked above), compared as the 32 lowercase
+    hex digits the SDKs send. This SDK's own propagator sends a baggage of
+    only `sentry-org_id` when it heads a trace, which is no context. A
+    baggage past the W3C limits (8,192 bytes, 64 members) is none either.
     """
-    @spec from_baggage(String.t() | nil) :: t() | nil
-    def from_baggage(baggage) do
+    @spec from_baggage(String.t() | nil, String.t()) :: t() | nil
+    def from_baggage(baggage, trace_id) do
       with baggage when is_binary(baggage) <- accept_baggage(baggage) do
-        members_context(String.split(baggage, ","))
+        members_context(String.split(baggage, ","), trace_id)
       end
     end
 
@@ -71,7 +74,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     def accept_baggage(_oversized_or_nil), do: nil
 
-    defp members_context(members) do
+    defp members_context(members, trace_id) do
       if length(members) <= @max_baggage_members do
         context =
           for member <- members,
@@ -82,7 +85,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
               into: %{},
               do: {name, decoded}
 
-        if Map.has_key?(context, "trace_id"), do: context
+        if context["trace_id"] == trace_id, do: context
       end
     end
 

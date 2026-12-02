@@ -153,6 +153,50 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
       refute Map.has_key?(trace, "member_1")
     end
 
+    test "is this service's own when the baggage names another trace", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace(
+        "sentry-trace_id=#{String.duplicate("c", 32)},sentry-sample_rate=0.25,sentry-sampled=true"
+      )
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"trace_id" => @trace_id, "sample_rate" => "1.0", "transaction" => "job.run"} =
+               trace
+
+      assert trace["trace_id"] == tx["contexts"]["trace"]["trace_id"]
+    end
+
+    # The baggage stays in the context the trace was continued in, so a span
+    # that starts a new trace there still has it on its record.
+    test "is this service's own for a new trace started where the baggage is still set",
+         %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace(
+        "sentry-trace_id=#{@trace_id},sentry-sample_rate=0.25,sentry-sampled=true"
+      )
+
+      Tracer.set_current_span(:undefined)
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"sample_rate" => "1.0", "transaction" => "job.run"} = trace
+      assert trace["trace_id"] == tx["contexts"]["trace"]["trace_id"]
+      refute trace["trace_id"] == @trace_id
+    end
+
     test "is this service's own when the baggage carries no Sentry entries", %{bypass: bypass} do
       put_test_config(environment_name: "test", traces_sample_rate: 1.0)
       ref = setup_bypass_envelope_collector(bypass, type: "transaction")

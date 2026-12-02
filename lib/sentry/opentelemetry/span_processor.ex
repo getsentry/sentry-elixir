@@ -296,10 +296,10 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     # The context is frozen once known: a follow-up transaction (a span that
     # ended after its parent's transaction was sent) keeps the context that
     # transaction went out with, a continued trace keeps the one it arrived
-    # with, and only the head of a trace builds its own.
+    # with for this trace, and a trace without one builds its own.
     defp dynamic_sampling_context(root_span_record, transaction_name, opts) do
       sent_context(root_span_record, opts) ||
-        DynamicSamplingContext.from_baggage(root_span_record.baggage) ||
+        DynamicSamplingContext.from_baggage(root_span_record.baggage, root_span_record.trace_id) ||
         DynamicSamplingContext.build(root_span_record, transaction_name)
     end
 
