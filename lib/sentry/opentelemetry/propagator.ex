@@ -52,9 +52,6 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     @impl true
     def extract(ctx, carrier, _keys_fun, getter, _opts) do
       case getter.(@sentry_trace_key, carrier) do
-        :undefined ->
-          ctx
-
         header when is_binary(header) ->
           case decode_sentry_trace(header) do
             {:ok, {trace_hex, span_hex, sampled}} ->
@@ -90,15 +87,39 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
                   "[Sentry] Not continuing trace: #{reason} (sdk: #{inspect(sdk_org_id)}, incoming: #{inspect(baggage_org_id)})"
                 )
 
-                ctx
+                restart_trace(ctx)
               end
 
             {:error, _reason} ->
-              ctx
+              validate_w3c_parent(ctx, carrier, getter)
           end
 
         _ ->
+          validate_w3c_parent(ctx, carrier, getter)
+      end
+    end
+
+    defp validate_w3c_parent(ctx, carrier, getter) do
+      with span_ctx(is_remote: true) <- Tracer.current_span_ctx(ctx),
+           traceparent when is_binary(traceparent) <- getter.("traceparent", carrier),
+           false <- should_continue_trace?(getter.(@sentry_baggage_key, carrier)) do
+        restart_trace(ctx)
+      else
+        _ -> ctx
+      end
+    end
+
+    defp restart_trace(ctx) do
+      case Tracer.current_span_ctx(ctx) do
+        span_ctx(is_remote: false) ->
           ctx
+
+        _ ->
+          ctx
+          |> Tracer.set_current_span(:undefined)
+          |> :otel_ctx.remove(@sentry_trace_ctx_key)
+          |> :otel_ctx.remove(@sentry_baggage_ctx_key)
+          |> :otel_baggage.clear()
       end
     end
 

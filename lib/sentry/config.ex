@@ -322,11 +322,15 @@ defmodule Sentry.Config do
       type: {:custom, __MODULE__, :__validate_traces_sample_rate__, []},
       default: nil,
       doc: """
-      The sample rate for transaction events. A value between `0.0` and `1.0` (inclusive).
-      A value of `0.0` means no transactions will be sampled, while `1.0` means all transactions
-      will be sampled.
+      The sample rate for local sampling decisions, between `0.0` and `1.0` (inclusive).
+      A value of `0.0` drops all locally sampled transactions, while `1.0` keeps them all.
 
-      This value is also used to determine if tracing is enabled: if it's not `nil`, tracing is enabled.
+      With the Sentry OpenTelemetry propagator configured, an accepted W3C `traceparent`
+      with its sampled bit set can cause the SDK to report transactions above this rate.
+      Configure `:traces_sampler` to control the volume for those traces. When the sampled bit
+      is clear and there is no Sentry sampling decision, the SDK samples locally.
+
+      Setting this value enables tracing, including when it is `0.0`.
 
       Tracing requires OpenTelemetry packages to work. See [the
       OpenTelemetry setup documentation](https://opentelemetry.io/docs/languages/erlang/getting-started/)
@@ -342,7 +346,7 @@ defmodule Sentry.Config do
       receives a sampling context struct and should return a boolean or a float between `0.0` and `1.0`.
 
       The sampling context contains:
-      - `:parent_sampled` - boolean indicating if the parent trace span was sampled (nil if no parent)
+      - `:parent_sampled` - the parent's sampling decision, or `nil` when no decision is available
       - `:transaction_context` - map with transaction information (name, op, etc.)
 
       If both `:traces_sampler` and `:traces_sample_rate` are configured, `:traces_sampler` takes precedence.
