@@ -353,6 +353,31 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         assert log =~ ~r/domain=(\w+\.)*sentry/
       end
 
+      test "org ID mismatch: drops only Sentry entries from OpenTelemetry baggage" do
+        put_test_config(
+          dsn: "https://key@o99.ingest.sentry.io/123",
+          strict_trace_continuation: false
+        )
+
+        getter = fn
+          "sentry-trace", _ -> "1234567890abcdef1234567890abcdef-1234567890abcdef-1"
+          "baggage", _ -> "sentry-org_id=42,sentry-public_key=key,tenant=acme"
+          _, _ -> :undefined
+        end
+
+        ctx =
+          :otel_baggage.set(:otel_ctx.new(), %{
+            "sentry-org_id" => "42",
+            "sentry-public_key" => "key",
+            "tenant" => "acme"
+          })
+
+        {ctx, _log} =
+          with_log(fn -> Propagator.extract(ctx, %{}, nil, getter, []) end)
+
+        assert Map.keys(:otel_baggage.get_all(ctx)) == ["tenant"]
+      end
+
       test "strict=true, baggage missing org ID: trace is NOT continued" do
         put_test_config(
           dsn: "https://key@o99.ingest.sentry.io/123",

@@ -11,6 +11,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     require Record
     alias Sentry.LoggerUtils
+    alias Sentry.OpenTelemetry.Baggage
     alias OpenTelemetry.Tracer, as: Tracer
 
     @behaviour :otel_propagator_text_map
@@ -119,7 +120,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
           |> Tracer.set_current_span(:undefined)
           |> :otel_ctx.remove(@sentry_trace_ctx_key)
           |> :otel_ctx.remove(@sentry_baggage_ctx_key)
-          |> :otel_baggage.clear()
+          |> Baggage.clear()
       end
     end
 
