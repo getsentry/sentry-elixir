@@ -2,6 +2,10 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
   defmodule Sentry.OpenTelemetry.Sampler do
     @moduledoc false
 
+    import Bitwise, only: [band: 2]
+
+    require Record
+
     alias OpenTelemetry.{Span, Tracer}
     alias Sentry.Callback
     alias Sentry.ClientReport
@@ -9,9 +13,14 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     @behaviour :otel_sampler
 
+    @fields Record.extract(:span_ctx, from_lib: "opentelemetry_api/include/opentelemetry.hrl")
+    Record.defrecordp(:span_ctx, @fields)
+
     @sentry_sample_rate_key "sentry-sample_rate"
     @sentry_sample_rand_key "sentry-sample_rand"
     @sentry_sampled_key "sentry-sampled"
+    @max_tracestate_members 32
+    @sampling_keys [@sentry_sample_rate_key, @sentry_sample_rand_key, @sentry_sampled_key]
 
     @impl true
     def setup(config) do
@@ -49,15 +58,37 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
               {{decision, [], tracestate}, :sample_rate}
 
-            :no_trace ->
-              if traces_sampler do
-                sampling_context =
-                  build_sampling_context(nil, span_name, span_kind, attributes, trace_id)
+            {:sample, parent_sampled, tracestate} when not is_nil(traces_sampler) ->
+              sampling_context =
+                build_sampling_context(parent_sampled, span_name, span_kind, attributes, trace_id)
 
+              {{decision, attributes, sampling_members}, reason} =
                 make_sampler_decision(traces_sampler, sampling_context, traces_sample_rate)
-              else
-                {make_sampling_decision(traces_sample_rate), :sample_rate}
-              end
+
+              {{decision, attributes, put_sampling_members(tracestate, sampling_members)}, reason}
+
+            {:sample, true, tracestate} ->
+              {decision, sampling_members} =
+                if is_nil(traces_sample_rate) do
+                  {:drop, []}
+                else
+                  sample_rand = (:rand.uniform(1_000_000) - 1) / 1_000_000
+
+                  {:record_and_sample,
+                   [
+                     {@sentry_sample_rand_key, :erlang.float_to_binary(sample_rand, decimals: 6)},
+                     {@sentry_sampled_key, "true"}
+                   ]}
+                end
+
+              {{decision, [], put_sampling_members(tracestate, sampling_members)}, :sample_rate}
+
+            {:sample, nil, tracestate} ->
+              {decision, attributes, sampling_members} =
+                make_sampling_decision(traces_sample_rate)
+
+              {{decision, attributes, put_sampling_members(tracestate, sampling_members)},
+               :sample_rate}
           end
         end
 
@@ -74,7 +105,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     defp get_trace_sampling_decision(ctx) do
       case Tracer.current_span_ctx(ctx) do
         :undefined ->
-          :no_trace
+          {:sample, nil, nil}
 
         span_ctx ->
           tracestate = Span.tracestate(span_ctx)
@@ -87,9 +118,57 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
             "false" ->
               {:inherit, false, tracestate}
 
-            nil ->
-              :no_trace
+            _ ->
+              get_w3c_sampling_decision(ctx, span_ctx, tracestate)
           end
+      end
+    end
+
+    defp get_w3c_sampling_decision(
+           ctx,
+           span_ctx(is_valid: true, is_remote: true, trace_flags: flags) = parent,
+           tracestate
+         ) do
+      if deferred_sentry_parent?(ctx, parent) do
+        {:sample, nil, nil}
+      else
+        sampled = if band(flags, 1) == 1, do: true
+
+        tracestate =
+          if is_list(tracestate), do: :otel_tracestate.new(tracestate), else: tracestate
+
+        {:sample, sampled, tracestate}
+      end
+    end
+
+    defp get_w3c_sampling_decision(_ctx, _parent, _tracestate), do: {:sample, nil, nil}
+
+    defp put_sampling_members(nil, sampling_members), do: sampling_members
+    defp put_sampling_members(tracestate, []), do: tracestate
+
+    defp put_sampling_members(tracestate, sampling_members) do
+      vendor_members =
+        tracestate
+        |> :otel_tracestate.encode_header()
+        |> :binary.split(",", [:global, :trim_all])
+        |> Enum.map(fn member ->
+          [key, value] = :binary.split(member, "=")
+          {key, value}
+        end)
+        |> Enum.reject(fn {key, _} -> key in @sampling_keys end)
+        |> Enum.take(@max_tracestate_members - length(sampling_members))
+
+      :otel_tracestate.new(sampling_members ++ vendor_members)
+    end
+
+    defp deferred_sentry_parent?(ctx, span_ctx(trace_id: trace_id, span_id: span_id)) do
+      case :otel_ctx.get_value(ctx, :"sentry-trace", :undefined) do
+        {trace_hex, span_hex, nil} ->
+          String.to_integer(trace_hex, 16) == trace_id and
+            String.to_integer(span_hex, 16) == span_id
+
+        _ ->
+          false
       end
     end
 
@@ -123,16 +202,14 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       ]
     end
 
-    defp get_tracestate_value({:tracestate, tracestate}, key) do
-      get_tracestate_value(tracestate, key)
-    end
-
     defp get_tracestate_value(tracestate, key) when is_list(tracestate) do
       case List.keyfind(tracestate, key, 0) do
         {^key, value} -> value
         nil -> nil
       end
     end
+
+    defp get_tracestate_value(tracestate, key), do: :otel_tracestate.get(key, tracestate)
 
     defp build_sampling_context(parent_sampled, span_name, _span_kind, attributes, trace_id) do
       transaction_context = %{

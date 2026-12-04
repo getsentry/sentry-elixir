@@ -4,7 +4,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
   import ExUnit.CaptureLog
   import Sentry.TestHelpers
 
-  alias Sentry.OpenTelemetry.Propagator
+  alias Sentry.OpenTelemetry.{Baggage, Propagator}
 
   @moduletag skip: not Sentry.OpenTelemetry.VersionChecker.tracing_compatible?()
 
@@ -186,7 +186,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
 
         ctx = Propagator.extract(:otel_ctx.new(), %{}, nil, getter, [])
 
-        stored_baggage = :otel_ctx.get_value(ctx, :"sentry-baggage", :not_found)
+        stored_baggage = Baggage.get(ctx)
         assert stored_baggage == baggage_header
       end
 
@@ -202,8 +202,8 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
 
         ctx = Propagator.extract(:otel_ctx.new(), %{}, nil, getter, [])
 
-        stored_baggage = :otel_ctx.get_value(ctx, :"sentry-baggage", :not_found)
-        assert stored_baggage == :not_found
+        stored_baggage = Baggage.get(ctx)
+        assert stored_baggage == nil
       end
     end
 
@@ -229,7 +229,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         ctx =
           :otel_ctx.new()
           |> Tracer.set_current_span(span_context)
-          |> :otel_ctx.set_value(:"sentry-baggage", baggage_value)
+          |> Baggage.put(baggage_value)
 
         setter = fn key, value, carrier ->
           Map.put(carrier, key, value)
@@ -353,6 +353,31 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         assert log =~ ~r/domain=(\w+\.)*sentry/
       end
 
+      test "org ID mismatch: drops only Sentry entries from OpenTelemetry baggage" do
+        put_test_config(
+          dsn: "https://key@o99.ingest.sentry.io/123",
+          strict_trace_continuation: false
+        )
+
+        getter = fn
+          "sentry-trace", _ -> "1234567890abcdef1234567890abcdef-1234567890abcdef-1"
+          "baggage", _ -> "sentry-org_id=42,sentry-public_key=key,tenant=acme"
+          _, _ -> :undefined
+        end
+
+        ctx =
+          :otel_baggage.set(:otel_ctx.new(), %{
+            "sentry-org_id" => "42",
+            "sentry-public_key" => "key",
+            "tenant" => "acme"
+          })
+
+        {ctx, _log} =
+          with_log(fn -> Propagator.extract(ctx, %{}, nil, getter, []) end)
+
+        assert Map.keys(:otel_baggage.get_all(ctx)) == ["tenant"]
+      end
+
       test "strict=true, baggage missing org ID: trace is NOT continued" do
         put_test_config(
           dsn: "https://key@o99.ingest.sentry.io/123",
@@ -389,7 +414,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
 
           ctx =
             :otel_ctx.get_current()
-            |> :otel_ctx.set_value(:"sentry-baggage", baggage_value)
+            |> Baggage.put(baggage_value)
 
           setter = fn key, value, carrier -> Map.put(carrier, key, value) end
           carrier = Propagator.inject(ctx, %{}, setter, [])
@@ -404,7 +429,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         Tracer.with_span "test_span" do
           ctx =
             :otel_ctx.get_current()
-            |> :otel_ctx.set_value(:"sentry-baggage", "")
+            |> Baggage.put("")
 
           setter = fn key, value, carrier -> Map.put(carrier, key, value) end
           carrier = Propagator.inject(ctx, %{}, setter, [])
@@ -427,7 +452,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
 
           ctx =
             :otel_ctx.get_current()
-            |> :otel_ctx.set_value(:"sentry-baggage", baggage_value)
+            |> Baggage.put(baggage_value)
 
           setter = fn key, value, carrier -> Map.put(carrier, key, value) end
           carrier = Propagator.inject(ctx, %{}, setter, [])
@@ -448,7 +473,7 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
 
           ctx =
             :otel_ctx.get_current()
-            |> :otel_ctx.set_value(:"sentry-baggage", baggage_value)
+            |> Baggage.put(baggage_value)
 
           setter = fn key, value, carrier -> Map.put(carrier, key, value) end
           carrier = Propagator.inject(ctx, %{}, setter, [])
