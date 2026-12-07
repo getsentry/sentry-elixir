@@ -19,5 +19,5 @@
   "opentelemetry_semantic_conventions": {:hex, :opentelemetry_semantic_conventions, "0.2.0", "b67fe459c2938fcab341cb0951c44860c62347c005ace1b50f8402576f241435", [:mix, :rebar3], [], "hexpm", "d61fa1f5639ee8668d74b527e6806e0503efc55a42db7b5f39939d84c07d6895"},
   "ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.9", "4ff292dc16e728fde1235cf5fa6bcd3ca01864004526f71a4a70935509d1a7f1", [:make, :mix, :rebar3], [], "hexpm", "19f24ad715ef6255d530b2f0db8b2d2191ae435b6527234e943f523e84ed0895"},
   "telemetry": {:hex, :telemetry, "1.4.3", "d0333fa869361e6833d6ff8e806ff4d8553fe1332fcce0af86c7381951a1dc2f", [:rebar3], [], "hexpm", "17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4"},
-  "tls_certificate_check": {:hex, :tls_certificate_check, "1.36.0", "bcb153e8a6193cafd178040307c4e7e5c67075c2ad1cfb28ebc87e12e04b85cb", [:rebar3], [{:ssl_verify_fun, "~> 1.1", [hex: :ssl_verify_fun, repo: "hexpm", optional: false]}], "hexpm", "e58b8626336b9cd483f0fd8346af501de648a07093b077be442f29ef6db28ef1"},
+  "tls_certificate_check": {:hex, :tls_certificate_check, "1.37.0", "d26c58f63209670c9e8ac0d21c77b44b64fa2a8374d0c3a0352c3420d04cd660", [:rebar3], [{:ssl_verify_fun, "~> 1.1", [hex: :ssl_verify_fun, repo: "hexpm", optional: false]}], "hexpm", "b14fe31faa5a3e98bbd3748d8e02239fbcfb2599457716df0f22924ff3d4e8f6"},
 }
