@@ -29,6 +29,40 @@ defmodule Sentry.LogEventTest do
       assert result.parameters == ["Jane", "NYC"]
     end
 
+    test "formats Erlang format messages given as binaries" do
+      log_event = %{
+        level: :info,
+        msg: {"café request failed: ~p", [:timeout]},
+        meta: %{time: 1_000_000_000}
+      }
+
+      result = LogEvent.from_logger_event(log_event, %{})
+
+      assert result.body == "café request failed: timeout"
+      assert result.template == "café request failed: ~p"
+      assert result.parameters == ["timeout"]
+    end
+
+    test "does not interpolate %s markers found inside parameter values" do
+      log_event = %{
+        level: :info,
+        msg: {:string, "User %s said %s"},
+        meta: %{time: 1_000_000_000}
+      }
+
+      result = LogEvent.from_logger_event(log_event, %{}, ["50%s", "hi"])
+
+      assert result.body == "User 50%s said hi"
+      assert result.parameters == ["50%s", "hi"]
+    end
+
+    test "keeps extra %s markers and ignores extra parameters" do
+      log_event = %{level: :info, msg: {:string, "%s and %s"}, meta: %{time: 1_000_000_000}}
+
+      assert LogEvent.from_logger_event(log_event, %{}, ["a"]).body == "a and %s"
+      assert LogEvent.from_logger_event(log_event, %{}, ["a", "b", "c"]).body == "a and b"
+    end
+
     test "interpolates %{key} placeholders with map parameters" do
       log_event = %{
         level: :info,

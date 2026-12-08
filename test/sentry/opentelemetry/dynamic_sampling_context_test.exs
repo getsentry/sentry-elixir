@@ -123,5 +123,26 @@ defmodule Sentry.OpenTelemetry.DynamicSamplingContextTest do
                "transaction" => "job.run"
              }
     end
+
+    # A trace continued without an upstream sample rate is sampled with no
+    # sentry-sample_rate member, and :otel_tracestate.get/2 reads a missing
+    # member as the empty charlist.
+    test "leaves out a sampling member the tracestate lacks" do
+      put_test_config(dsn: nil, environment_name: "test", release: nil, org_id: nil)
+
+      span_record = %SpanRecord{
+        trace_id: "abc",
+        tracestate:
+          :otel_tracestate.new([{"sentry-sample_rand", "0.5"}, {"sentry-sampled", "true"}])
+      }
+
+      assert DynamicSamplingContext.build(span_record, "job.run") == %{
+               "trace_id" => "abc",
+               "sample_rand" => "0.5",
+               "sampled" => "true",
+               "environment" => "test",
+               "transaction" => "job.run"
+             }
+    end
   end
 end

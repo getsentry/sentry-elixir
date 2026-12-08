@@ -1,21 +1,35 @@
 defmodule PhoenixAppWeb.TestConfigController do
   @moduledoc """
   Allows E2E tests to toggle Sentry configuration at runtime.
-  Only intended for use when SENTRY_E2E_TEST_MODE=true.
+  Only available when SENTRY_E2E_TEST_MODE=true.
   """
 
   use PhoenixAppWeb, :controller
 
-  @allowed_keys ~w(strict_trace_continuation)a
-
   def update(conn, params) do
-    Enum.each(@allowed_keys, fn key ->
-      case Map.fetch(params, to_string(key)) do
-        {:ok, value} when is_boolean(value) -> Sentry.put_config(key, value)
-        _ -> :ok
-      end
-    end)
-
-    json(conn, %{ok: true})
+    if System.get_env("SENTRY_E2E_TEST_MODE") == "true" do
+      Enum.each(params, &put_config/1)
+      json(conn, %{ok: true})
+    else
+      send_resp(conn, :not_found, "")
+    end
   end
+
+  defp put_config({"strict_trace_continuation", value}) when is_boolean(value) do
+    Sentry.put_config(:strict_trace_continuation, value)
+  end
+
+  defp put_config({"traces_sample_rate", value}) when value == 0 or value == 1 do
+    Sentry.put_config(:traces_sample_rate, value / 1)
+  end
+
+  defp put_config({"traces_sampler", "sample_without_parent_decision"}) do
+    Sentry.put_config(:traces_sampler, fn context -> is_nil(context.parent_sampled) end)
+  end
+
+  defp put_config({"traces_sampler", nil}) do
+    Sentry.put_config(:traces_sampler, nil)
+  end
+
+  defp put_config(_param), do: :ok
 end

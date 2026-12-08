@@ -13,8 +13,8 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     alias Sentry.{ClientError, ClientReport, Config, LoggerUtils}
 
     alias Sentry.{Transaction, OpenTelemetry.SpanStorage, OpenTelemetry.SpanRecord}
+    alias Sentry.OpenTelemetry.Baggage
     alias Sentry.OpenTelemetry.DynamicSamplingContext
-    alias Sentry.OpenTelemetry.Propagator
     alias Sentry.Interfaces.Span
 
     require Record
@@ -34,7 +34,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       # keeps in the context. The span start is the only point where that
       # context is reachable, so the header is kept on the stored span record
       # from here on, within its size limit (see keep_baggage/1).
-      baggage = ctx |> Propagator.incoming_baggage() |> DynamicSamplingContext.accept_baggage()
+      baggage = ctx |> Baggage.get() |> DynamicSamplingContext.accept_baggage()
       span_record = %{SpanRecord.new(otel_span) | baggage: baggage}
       SpanStorage.store_span(span_record)
       otel_span
