@@ -204,19 +204,10 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
           }
     def decision(tracestate) do
       %{
-        sample_rate: decision_value(tracestate, @sentry_sample_rate_key),
-        sample_rand: decision_value(tracestate, @sentry_sample_rand_key),
-        sampled: decision_value(tracestate, @sentry_sampled_key)
+        sample_rate: get_tracestate_value(tracestate, @sentry_sample_rate_key),
+        sample_rand: get_tracestate_value(tracestate, @sentry_sample_rand_key),
+        sampled: get_tracestate_value(tracestate, @sentry_sampled_key)
       }
-    end
-
-    # :otel_tracestate.get/2 returns the empty charlist for a member the
-    # tracestate lacks.
-    defp decision_value(tracestate, key) do
-      case get_tracestate_value(tracestate, key) do
-        [] -> nil
-        value -> value
-      end
     end
 
     defp build_tracestate(sample_rate, random_value, sampled) do
@@ -234,7 +225,14 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       end
     end
 
-    defp get_tracestate_value(tracestate, key), do: :otel_tracestate.get(key, tracestate)
+    # :otel_tracestate.get/2 returns the empty charlist for a member the
+    # tracestate lacks.
+    defp get_tracestate_value(tracestate, key) do
+      case :otel_tracestate.get(key, tracestate) do
+        [] -> nil
+        value -> value
+      end
+    end
 
     defp build_sampling_context(parent_sampled, span_name, _span_kind, attributes, trace_id) do
       transaction_context = %{

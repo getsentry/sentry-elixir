@@ -34,7 +34,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       # keeps in the context. The span start is the only point where that
       # context is reachable, so the header is kept on the stored span record
       # from here on, within its size limit (see keep_baggage/1).
-      baggage = ctx |> Baggage.get() |> DynamicSamplingContext.accept_baggage()
+      baggage = ctx |> Baggage.get() |> Baggage.within_size_limit()
       span_record = %{SpanRecord.new(otel_span) | baggage: baggage}
       SpanStorage.store_span(span_record)
       otel_span

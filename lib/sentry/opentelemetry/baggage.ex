@@ -5,6 +5,12 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     @sentry_prefix "sentry-"
     @ctx_key :"sentry-baggage"
 
+    # The limits of the W3C Baggage specification (https://www.w3.org/TR/baggage/#limits),
+    # counted over every vendor's entries. A header kept for a trace's
+    # lifetime is untrusted input and needs a bound.
+    @max_bytes 8192
+    @max_entries 64
+
     @type header() :: String.t()
     @type parsed_float() :: {String.t(), float()}
 
@@ -42,6 +48,33 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     @spec sample_rand(header() | nil | :undefined) :: parsed_float() | nil
     def sample_rand(header) do
       float(header, "sentry-sample_rand", &(&1 >= 0.0 and &1 < 1.0))
+    end
+
+    @spec within_size_limit(header() | nil) :: header() | nil
+    def within_size_limit(header) when is_binary(header) and byte_size(header) <= @max_bytes,
+      do: header
+
+    def within_size_limit(_oversized_or_missing), do: nil
+
+    # The sentry- entries, keyed by their names without the prefix, as the W3C
+    # Baggage format allows them: whitespace around keys and values,
+    # properties after ";", percent-encoded values. An entry whose key or
+    # value is no UTF-8 is left out; a header past the W3C limits has none.
+    @spec sentry_entries(header() | nil) :: %{String.t() => String.t()}
+    def sentry_entries(header) do
+      with header when is_binary(header) <- within_size_limit(header),
+           entries = entries(header),
+           true <- length(entries) <= @max_entries do
+        for entry <- entries,
+            [key, value] <- [String.split(entry, "=", parts: 2)],
+            @sentry_prefix <> name <- [String.trim(key)],
+            name != "" and String.valid?(name),
+            {:ok, decoded} <- [decode(value)],
+            into: %{},
+            do: {name, decoded}
+      else
+        _missing_or_past_limits -> %{}
+      end
     end
 
     @spec with_org_id(header() | nil, String.t() | nil) :: header() | nil
@@ -85,6 +118,15 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     end
 
     defp value(_header, _key), do: nil
+
+    # An entry's value without its properties, trimmed and percent-decoded
+    # (URI.decode/1 keeps a malformed escape as it is), or :error when it is
+    # no UTF-8 after decoding, so that the entry is left out rather than
+    # failing the encoding of the envelope it ends up in.
+    defp decode(value) do
+      decoded = value |> String.split(";", parts: 2) |> hd() |> String.trim() |> URI.decode()
+      if String.valid?(decoded), do: {:ok, decoded}, else: :error
+    end
 
     defp empty_org_id_entry?(entry) do
       case String.split(String.trim(entry), "=", parts: 2) do

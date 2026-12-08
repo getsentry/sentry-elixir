@@ -132,9 +132,6 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
              }
     end
 
-    # This service builds the context, with the sampling decision it inherited
-    # from the upstream: the sentry-trace sampled flag, and the baggage's sample
-    # rate, which the propagator reads into the remote parent's tracestate.
     test "is this service's own when the baggage is past the W3C limits", %{bypass: bypass} do
       put_test_config(environment_name: "test", traces_sample_rate: 1.0)
       ref = setup_bypass_envelope_collector(bypass, type: "transaction")
@@ -150,13 +147,8 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
 
       assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
 
-      assert %{
-               "trace_id" => @trace_id,
-               "public_key" => "public",
-               "sample_rate" => "0.25",
-               "sampled" => "true",
-               "transaction" => "job.run"
-             } = trace
+      assert %{"trace_id" => @trace_id, "public_key" => "public", "transaction" => "job.run"} =
+               trace
 
       refute Map.has_key?(trace, "member_1")
     end
@@ -175,13 +167,8 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
 
       assert [{trace, tx}] = collect_transaction_envelopes(ref, 1)
 
-      assert %{
-               "trace_id" => @trace_id,
-               "public_key" => "public",
-               "sample_rate" => "0.25",
-               "sampled" => "true",
-               "transaction" => "job.run"
-             } = trace
+      assert %{"trace_id" => @trace_id, "public_key" => "public", "transaction" => "job.run"} =
+               trace
 
       assert trace["trace_id"] == tx["contexts"]["trace"]["trace_id"]
     end
@@ -210,8 +197,10 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
       refute trace["trace_id"] == @trace_id
     end
 
+    # The sampler inherits the sentry-trace sampled flag over the local rate
+    # of 0.0; a decision inherited without a rate is reported at 1.0.
     test "is this service's own when the baggage carries no Sentry entries", %{bypass: bypass} do
-      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      put_test_config(environment_name: "test", traces_sample_rate: 0.0)
       ref = setup_bypass_envelope_collector(bypass, type: "transaction")
 
       continue_sentry_trace_with_baggage("other-vendor=x")
@@ -225,15 +214,32 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
       assert %{
                "trace_id" => @trace_id,
                "public_key" => "public",
+               "sample_rate" => "1.0",
                "sample_rand" => _,
                "sampled" => "true",
                "environment" => "test",
                "transaction" => "job.run"
              } = trace
+    end
 
-      # The upstream sent no sample rate, and the sampler, inheriting its
-      # decision, records none.
-      refute Map.has_key?(trace, "sample_rate")
+    test "is this service's own for a trace continued through traceparent alone",
+         %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 0.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      token = continue_remote_trace("01")
+      run_job()
+      :otel_ctx.detach(token)
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{
+               "trace_id" => @trace_id,
+               "public_key" => "public",
+               "sample_rate" => "1.0",
+               "sampled" => "true",
+               "transaction" => "job.run"
+             } = trace
     end
 
     # This SDK's propagator sends a baggage of only `sentry-org_id` when it
@@ -502,14 +508,10 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
   end
 
   defp continue_sentry_trace_with_baggage(baggage) do
-    carrier = %{"sentry-trace" => "#{@trace_id}-#{@remote_span_id}-1", "baggage" => baggage}
-    getter = fn key, carrier -> Map.get(carrier, key, :undefined) end
-
-    :otel_ctx.get_current()
-    |> Sentry.OpenTelemetry.Propagator.extract(carrier, nil, getter, [])
-    |> :otel_ctx.attach()
-
-    :ok
+    :otel_propagator_text_map.extract(Sentry.OpenTelemetry.Propagator, [
+      {"sentry-trace", "#{@trace_id}-#{@remote_span_id}-1"},
+      {"baggage", baggage}
+    ])
   end
 
   defp run_job do

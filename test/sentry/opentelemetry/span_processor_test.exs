@@ -158,17 +158,11 @@ defmodule Sentry.Opentelemetry.SpanProcessorTest do
           {"sentry-trace_id=#{String.duplicate("a", 32)},sentry-sampled=true", :header},
           {"sentry-trace_id=#{String.duplicate("a", 32)}," <> String.duplicate("x", 8192), nil}
         ] do
-      carrier = %{
-        "sentry-trace" => "#{String.duplicate("a", 32)}-#{String.duplicate("b", 16)}-1",
-        "baggage" => baggage
-      }
-
-      getter = fn key, carrier -> Map.get(carrier, key, :undefined) end
-
       token =
-        :otel_ctx.get_current()
-        |> Sentry.OpenTelemetry.Propagator.extract(carrier, nil, getter, [])
-        |> :otel_ctx.attach()
+        :otel_propagator_text_map.extract(Sentry.OpenTelemetry.Propagator, [
+          {"sentry-trace", "#{String.duplicate("a", 32)}-#{String.duplicate("b", 16)}-1"},
+          {"baggage", baggage}
+        ])
 
       Tracer.with_span "job.run" do
         span_id = :otel_span.hex_span_id(Tracer.current_span_ctx())
