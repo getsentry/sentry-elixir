@@ -76,6 +76,194 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
     end
   end
 
+  describe "the dynamic sampling context of a continued trace" do
+    test "is the one the trace arrived with, as is", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0, release: "local-1")
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage(
+        "sentry-trace_id=#{@trace_id},sentry-public_key=upstream," <>
+          "sentry-sample_rate = 0.25,\tsentry-sample_rand\t=0.1 , sentry-sampled=true," <>
+          "sentry-release=upstream-7,sentry-environment=prod," <>
+          "sentry-transaction=GET%20%2Fupstream;prop=1,other-vendor=x"
+      )
+
+      Tracer.with_span "job.run" do
+        Tracer.with_span "job.step" do
+          Process.sleep(1)
+        end
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert trace == %{
+               "trace_id" => @trace_id,
+               "public_key" => "upstream",
+               "sample_rate" => "0.25",
+               "sample_rand" => "0.1",
+               "sampled" => "true",
+               "release" => "upstream-7",
+               "environment" => "prod",
+               "transaction" => "GET /upstream"
+             }
+    end
+
+    test "drops entries that do not decode and keeps the rest", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage(
+        "sentry-trace_id=#{@trace_id},sentry-public_key=upstream," <>
+          "sentry-release=%FF,sentry-environment=%zz,sentry-transaction=abc%,sentry-sampled=true"
+      )
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert trace == %{
+               "trace_id" => @trace_id,
+               "public_key" => "upstream",
+               "environment" => "%zz",
+               "transaction" => "abc%",
+               "sampled" => "true"
+             }
+    end
+
+    test "is this service's own when the baggage is past the W3C limits", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage(
+        "sentry-trace_id=#{@trace_id},sentry-sample_rate=0.25," <>
+          Enum.map_join(1..70, ",", &"sentry-member_#{&1}=#{String.duplicate("x", 200)}")
+      )
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"trace_id" => @trace_id, "public_key" => "public", "transaction" => "job.run"} =
+               trace
+
+      refute Map.has_key?(trace, "member_1")
+    end
+
+    test "is this service's own when the baggage names another trace", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage(
+        "sentry-trace_id=#{String.duplicate("c", 32)},sentry-sample_rate=0.25,sentry-sampled=true"
+      )
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"trace_id" => @trace_id, "public_key" => "public", "transaction" => "job.run"} =
+               trace
+
+      assert trace["trace_id"] == tx["contexts"]["trace"]["trace_id"]
+    end
+
+    # The baggage stays in the context the trace was continued in, so a span
+    # that starts a new trace there still has it on its record.
+    test "is this service's own for a new trace started where the baggage is still set",
+         %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage(
+        "sentry-trace_id=#{@trace_id},sentry-sample_rate=0.25,sentry-sampled=true"
+      )
+
+      Tracer.set_current_span(:undefined)
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"sample_rate" => "1.0", "transaction" => "job.run"} = trace
+      assert trace["trace_id"] == tx["contexts"]["trace"]["trace_id"]
+      refute trace["trace_id"] == @trace_id
+    end
+
+    # The sampler inherits the sentry-trace sampled flag over the local rate
+    # of 0.0; a decision inherited without a rate is reported at 1.0.
+    test "is this service's own when the baggage carries no Sentry entries", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 0.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage("other-vendor=x")
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{
+               "trace_id" => @trace_id,
+               "public_key" => "public",
+               "sample_rate" => "1.0",
+               "sample_rand" => _,
+               "sampled" => "true",
+               "environment" => "test",
+               "transaction" => "job.run"
+             } = trace
+    end
+
+    test "is this service's own for a trace continued through traceparent alone",
+         %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 0.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      token = continue_remote_trace("01")
+      run_job()
+      :otel_ctx.detach(token)
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{
+               "trace_id" => @trace_id,
+               "public_key" => "public",
+               "sample_rate" => "1.0",
+               "sampled" => "true",
+               "transaction" => "job.run"
+             } = trace
+    end
+
+    # This SDK's propagator sends a baggage of only `sentry-org_id` when it
+    # heads a trace, so a hop between two services on it arrives like this.
+    test "is this service's own when the baggage carries only an organization ID",
+         %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+      ref = setup_bypass_envelope_collector(bypass, type: "transaction")
+
+      continue_sentry_trace_with_baggage("sentry-org_id=42")
+
+      Tracer.with_span "job.run" do
+        Process.sleep(1)
+      end
+
+      assert [{trace, _tx}] = collect_transaction_envelopes(ref, 1)
+
+      assert %{"trace_id" => @trace_id, "public_key" => "public", "transaction" => "job.run"} =
+               trace
+
+      refute Map.has_key?(trace, "org_id")
+    end
+  end
+
   describe "a trace continued through the W3C traceparent header" do
     test "should deliver the transaction and its nested span when the upstream sampled it",
          %{bypass: bypass} do
@@ -316,6 +504,13 @@ defmodule Sentry.Opentelemetry.DistributedTracesTest do
   defp continue_sentry_trace(sentry_trace) do
     :otel_propagator_text_map.extract(Sentry.OpenTelemetry.Propagator, [
       {"sentry-trace", sentry_trace}
+    ])
+  end
+
+  defp continue_sentry_trace_with_baggage(baggage) do
+    :otel_propagator_text_map.extract(Sentry.OpenTelemetry.Propagator, [
+      {"sentry-trace", "#{@trace_id}-#{@remote_span_id}-1"},
+      {"baggage", baggage}
     ])
   end
 
