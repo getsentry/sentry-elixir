@@ -2,15 +2,15 @@
 
 ### New Features ✨
 
-- (tracing) Send the dynamic sampling context as the envelope's trace header by @dirkholzapfel with @claude in [#1275](https://github.com/getsentry/sentry-elixir/pull/1275)
+- (tracing) Send the dynamic sampling context as the envelope's trace header by @dirkholzapfel in [#1275](https://github.com/getsentry/sentry-elixir/pull/1275)
 
 ### Bug Fixes 🐛
 
 #### Logs
 
 - Format non-ASCII binary formats in the error backend by @pcbeingused33 in [#1283](https://github.com/getsentry/sentry-elixir/pull/1283)
-- Format :logger messages with binary format strings by @pcbeingused33 with @claude in [#1281](https://github.com/getsentry/sentry-elixir/pull/1281)
-- Keep %s markers inside log parameter values by @pcbeingused33 with @claude in [#1280](https://github.com/getsentry/sentry-elixir/pull/1280)
+- Format :logger messages with binary format strings by @pcbeingused33 in [#1281](https://github.com/getsentry/sentry-elixir/pull/1281)
+- Keep %s markers inside log parameter values by @pcbeingused33 in [#1280](https://github.com/getsentry/sentry-elixir/pull/1280)
 
 #### Tracing
 
@@ -20,11 +20,11 @@
 #### Other
 
 - (docs) Correct comment about version after which finch becomes the default HTTP client by @rudiejd in [#1277](https://github.com/getsentry/sentry-elixir/pull/1277)
-- (oban) Report @midnight cron jobs as a daily interval by @pcbeingused33 with @claude in [#1278](https://github.com/getsentry/sentry-elixir/pull/1278)
+- (oban) Report @midnight cron jobs as a daily interval by @pcbeingused33 in [#1278](https://github.com/getsentry/sentry-elixir/pull/1278)
 
 ### Documentation 📚
 
-- (readme) Bump install snippets to sentry 14.1 by @dingsdax with @sentry-junior in [#1276](https://github.com/getsentry/sentry-elixir/pull/1276)
+- (readme) Bump install snippets to sentry 14.1 by @dingsdax in [#1276](https://github.com/getsentry/sentry-elixir/pull/1276)
 
 ## 14.1.0
 
