@@ -98,14 +98,27 @@ defmodule Sentry.ScrubberTest do
   end
 
   describe "drop_keys/2" do
-    test "drops sensitive header keys by default" do
-      assert Scrubber.drop_keys(%{"authorization" => "Bearer x", "x-trace" => "1"}) ==
-               %{"x-trace" => "1"}
+    test "drops sensitive header keys case-insensitively and by substring by default" do
+      assert Scrubber.drop_keys(%{
+               "authorization" => "Bearer x",
+               "X-Api-Key" => "secret",
+               "Proxy-Authorization" => "Basic y",
+               "Set-Cookie" => "s=1",
+               "x-trace" => "1"
+             }) == %{"x-trace" => "1"}
     end
 
-    test "respects custom :keys option" do
-      assert Scrubber.drop_keys(%{"x-secret" => "1", "x-trace" => "1"}, keys: ["x-secret"]) ==
-               %{"x-trace" => "1"}
+    test "respects custom :keys option with exact match" do
+      assert Scrubber.drop_keys(
+               %{"X-Secret" => "1", "x-trace" => "1", "x-trace-id" => "2"},
+               keys: ["x-trace"]
+             ) == %{"X-Secret" => "1", "x-trace-id" => "2"}
+    end
+
+    test "default_header_keys retains explicit authorization and authentication entries" do
+      assert "authorization" in Scrubber.default_header_keys()
+      assert "authentication" in Scrubber.default_header_keys()
+      assert "cookie" in Scrubber.default_header_keys()
     end
   end
 
@@ -161,11 +174,19 @@ defmodule Sentry.ScrubberTest do
       conn = %Plug.Conn{
         req_headers: [
           {"authorization", "Bearer hunter2"},
-          {"referer", "http://example.com/ok"}
+          {"proxy-authorization", "Basic secret"},
+          {"x-api-key", "key-123"},
+          {"x-csrf-token", "csrf-123"},
+          {"x-auth-token", "tok-123"},
+          {"x-session-id", "sid-123"},
+          {"cookie", "s=1"},
+          {"referer", "http://example.com/ok"},
+          {"x-request-id", "req-123"}
         ]
       }
 
-      assert [{"referer", "http://example.com/ok"}] = Scrubber.scrub(conn, :headers)
+      assert [{"referer", "http://example.com/ok"}, {"x-request-id", "req-123"}] =
+               Scrubber.scrub(conn, :headers)
     end
 
     test ":url scrubs sensitive query parameters" do

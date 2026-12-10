@@ -25,7 +25,11 @@ defmodule Sentry.Scrubber do
     "identity"
   ]
 
-  @default_scrubbed_header_keys ["authorization", "authentication", "cookie"]
+  @default_scrubbed_header_keys [
+    "authorization",
+    "authentication",
+    "cookie" | @default_scrubbed_param_keys
+  ]
 
   @moduledoc """
   Shared, framework-agnostic helpers for scrubbing sensitive data before it is
@@ -51,7 +55,11 @@ defmodule Sentry.Scrubber do
   name, compared case-insensitively — so `"auth"` covers both `"Authorization"`
   and `"X-Auth-Token"`.
 
-  The default sensitive *header* keys are:
+  The default sensitive *header* keys keep `"authorization"` and
+  `"authentication"` for callers checking `default_header_keys/0` directly,
+  and extend `default_param_keys/0` with `"cookie"` (covering `"Cookie"`,
+  `"Set-Cookie"`, `"Authorization"`, `"Proxy-Authorization"`, `"X-Api-Key"`,
+  `"X-Csrf-Token"`, etc.), matched as case-insensitive substrings:
 
   #{Enum.map_join(@default_scrubbed_header_keys, "\n", &"  * `\"#{&1}\"`")}
 
@@ -289,13 +297,23 @@ defmodule Sentry.Scrubber do
   ## Options
 
     * `:keys` - the list of sensitive keys to drop. Defaults to
-      `default_header_keys/0`.
+      `default_header_keys/0`, which matches case-insensitively by substring;
+      when `:keys` is given, keys are dropped by exact match via `Map.drop/2`
+      (compose with `drop_keys(map)` if you also want the default denylist
+      matched by substring).
   """
   @doc since: "13.1.0"
   @spec drop_keys(map(), [option()]) :: map()
   def drop_keys(map, opts \\ []) when is_map(map) do
-    keys = Keyword.get(opts, :keys, @default_scrubbed_header_keys)
-    Map.drop(map, keys)
+    case Keyword.fetch(opts, :keys) do
+      {:ok, keys} ->
+        Map.drop(map, keys)
+
+      :error ->
+        Map.reject(map, fn {key, _value} ->
+          sensitive_key?(key, @default_scrubbed_header_keys)
+        end)
+    end
   end
 
   @doc """
@@ -641,7 +659,7 @@ defmodule Sentry.Scrubber do
     conn.req_headers
     |> Enum.reject(fn
       {name, _value} when is_binary(name) ->
-        String.downcase(name) in @default_scrubbed_header_keys
+        sensitive_key?(name, @default_scrubbed_header_keys)
 
       _ ->
         false
