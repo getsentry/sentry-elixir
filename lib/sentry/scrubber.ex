@@ -291,8 +291,8 @@ defmodule Sentry.Scrubber do
   @doc """
   Drops sensitive keys from a flat map.
 
-  This is the strategy used for HTTP headers, where the sensitive value should
-  not appear in the payload at all.
+  Use this when you want matching keys removed from a map rather than replaced
+  with `scrubbed_value/0`.
 
   ## Options
 
@@ -583,8 +583,9 @@ defmodule Sentry.Scrubber do
 
     * `:body` — scrubs `conn.params` via `scrub/2`; non-map params (such as
       `%Plug.Conn.Unfetched{}`) pass through unchanged.
-    * `:headers` — drops sensitive `conn.req_headers` case-insensitively,
-      preserving the list-of-tuples shape.
+    * `:headers` — replaces the values of sensitive `conn.req_headers` with
+      `"[Filtered]"` case-insensitively and scrubs sensitive query parameters
+      from the `"referer"` header, preserving the list-of-tuples shape.
     * `:cookies` — drops *all* cookies, returning `%{}`.
     * `:url` — scrubs sensitive query parameters from the request URL via
       `scrub_url/1`. To disable URL scrubbing, register a `:url_scrubber` of
@@ -656,15 +657,7 @@ defmodule Sentry.Scrubber do
     do: scrub_params_value(conn.params)
 
   def scrub(conn, :headers) when is_struct(conn, Plug.Conn) do
-    conn.req_headers
-    |> Enum.reject(fn
-      {name, _value} when is_binary(name) ->
-        sensitive_key?(name, @default_scrubbed_header_keys)
-
-      _ ->
-        false
-    end)
-    |> Enum.map(&scrub_header/1)
+    Enum.map(conn.req_headers, &scrub_header/1)
   end
 
   def scrub(conn, :cookies) when is_struct(conn, Plug.Conn), do: %{}
@@ -681,8 +674,12 @@ defmodule Sentry.Scrubber do
   # A referer is the full URL of the page the request came from, so a secret in
   # that page's query string rides along with every request made from it — next
   # to a request URL this same scrubbing has already redacted.
-  defp scrub_header({name, value}) when is_binary(name) and is_binary(value) do
-    if String.downcase(name) == "referer", do: {name, scrub_url(value)}, else: {name, value}
+  defp scrub_header({name, value}) when is_binary(name) do
+    cond do
+      sensitive_key?(name, @default_scrubbed_header_keys) -> {name, @scrubbed_value}
+      is_binary(value) and String.downcase(name) == "referer" -> {name, scrub_url(value)}
+      true -> {name, value}
+    end
   end
 
   defp scrub_header(header), do: header

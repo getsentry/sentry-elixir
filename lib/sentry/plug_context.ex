@@ -75,7 +75,7 @@ defmodule Sentry.PlugContext do
         def scrub_headers(conn) do
           # In this example, we do not want to include Content-Type or User-Agent
           # in reported headers, so we drop them. `default_header_scrubber/1`
-          # takes the conn and returns a map of the retained headers, which we
+          # takes the conn and returns a map of the scrubbed headers, which we
           # then trim further.
           conn
           |> Sentry.PlugContext.default_header_scrubber()
@@ -332,6 +332,9 @@ defmodule Sentry.PlugContext do
 
   @doc """
   Scrubs the headers of a request.
+
+  Keeps sensitive header names and replaces their values with `"[Filtered]"`.
+  The `"referer"` header is retained with sensitive query parameters scrubbed.
 
   The default scrubbed headers are:
 

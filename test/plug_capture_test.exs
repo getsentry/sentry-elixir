@@ -288,6 +288,8 @@ defmodule Sentry.PlugCaptureTest do
       assert [exception] = event.exception
       assert exception.type == "Phoenix.ActionClauseError"
       assert exception.value =~ ~s(params: %{"password" => "[Filtered]"})
+      assert exception.value =~ ~s({"authorization", "[Filtered]"})
+      refute exception.value =~ ~s({"authorization", "yes"})
 
       refute exception.value =~ ~s(query_string: "password=secret"),
              "query_string leaked into exception value: #{exception.value}"
