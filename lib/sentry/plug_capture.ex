@@ -83,7 +83,7 @@ defmodule Sentry.PlugCapture do
       defaults defined by `Sentry.Scrubber.scrub/2`:
 
       * scrubs *all* cookies (`cookies` and `req_cookies`)
-      * drops sensitive request headers (`authorization`, `authentication`, `cookie`)
+      * scrubs sensitive request header values to `"[Filtered]"` using `Sentry.Scrubber.default_header_keys/0`
       * scrubs `params` and `body_params` through the configured `body_scrubber`
         (defaulting to the sensitive params in `Sentry.Scrubber.default_param_keys/0`; a
         `nil` `body_scrubber` empties both), and scrubs the same sensitive params

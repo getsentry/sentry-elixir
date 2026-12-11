@@ -207,7 +207,9 @@ defmodule Sentry.PlugContextTest do
         |> call(header_scrubber: fn _conn -> throw(:boom) end)
       end)
 
-    assert %{"content-type" => "application/json"} == Sentry.Context.get_all().request.headers
+    assert %{"authorization" => "[Filtered]", "content-type" => "application/json"} ==
+             Sentry.Context.get_all().request.headers
+
     assert log =~ ~r/domain=(\w+\.)*sentry \[error\]\s+:header_scrubber callback failed/
   end
 
@@ -297,7 +299,13 @@ defmodule Sentry.PlugContextTest do
 
     request_context = Sentry.Context.get_all().request
 
-    assert request_context.headers == %{"content-type" => "application/json"}
+    assert request_context.headers == %{
+             "authorization" => "[Filtered]",
+             "authentication" => "[Filtered]",
+             "content-type" => "application/json",
+             "cookie" => "[Filtered]"
+           }
+
     assert request_context.cookies == %{}
 
     assert request_context.data == %{
@@ -343,7 +351,7 @@ defmodule Sentry.PlugContextTest do
         })
 
       assert scrubbed.cookies == %{}
-      assert scrubbed.req_headers == [{"x-keep", "yes"}]
+      assert scrubbed.req_headers == [{"authorization", "[Filtered]"}, {"x-keep", "yes"}]
       assert scrubbed.params == %{"password" => "[Filtered]", "ok" => "fine"}
     end
 

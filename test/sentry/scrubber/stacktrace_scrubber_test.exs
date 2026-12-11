@@ -22,7 +22,7 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
 
       # the conn is scrubbed as a conn
       assert scrubbed_conn.params == %{"password" => "[Filtered]", "name" => "Alice"}
-      assert scrubbed_conn.req_headers == [{"x-keep", "yes"}]
+      assert scrubbed_conn.req_headers == [{"authorization", "[Filtered]"}, {"x-keep", "yes"}]
 
       # a plain map is key-scrubbed
       assert scrubbed_map == %{"password" => "[Filtered]", "ok" => "fine"}
