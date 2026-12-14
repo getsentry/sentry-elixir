@@ -161,11 +161,14 @@ defmodule Sentry.LogEvent do
     # Extract keys in the order they appear in the template
     keys = extract_named_placeholder_keys(message)
 
-    # Convert to list of values in template order for storage
+    # Convert to list of values in template order for storage. A key without a
+    # parameter keeps its slot, so the following values don't shift position.
     processed_params =
       Enum.map(keys, fn key ->
-        value = Map.get(parameters, key, Map.get(parameters, to_string(key)))
-        sanitize_attribute_value(value)
+        case fetch_named_parameter(parameters, key) do
+          {:ok, value} -> sanitize_attribute_value(value)
+          :error -> "%{#{key}}"
+        end
       end)
 
     # Interpolate %{key} placeholders
@@ -178,7 +181,7 @@ defmodule Sentry.LogEvent do
   defp extract_named_placeholder_keys(template) do
     ~r/%\{(\w+)\}/
     |> Regex.scan(template)
-    |> Enum.map(fn [_, key] -> String.to_atom(key) end)
+    |> Enum.map(fn [_, key] -> key end)
   end
 
   # Replace %s placeholders with parameter values (positional)
@@ -198,11 +201,19 @@ defmodule Sentry.LogEvent do
 
   # Replace %{key} placeholders with parameter values (named)
   defp interpolate_named_placeholders(template, parameters) do
-    Regex.replace(~r/%\{(\w+)\}/, template, fn _, key ->
-      atom_key = String.to_atom(key)
-      value = Map.get(parameters, atom_key, Map.get(parameters, key))
-      to_string_for_interpolation(value)
+    Regex.replace(~r/%\{(\w+)\}/, template, fn placeholder, key ->
+      case fetch_named_parameter(parameters, key) do
+        {:ok, value} -> to_string_for_interpolation(value)
+        :error -> placeholder
+      end
     end)
+  end
+
+  defp fetch_named_parameter(parameters, key) do
+    case Map.fetch(parameters, String.to_atom(key)) do
+      {:ok, _} = found -> found
+      :error -> Map.fetch(parameters, key)
+    end
   end
 
   defp to_string_for_interpolation(value) when is_binary(value), do: value
