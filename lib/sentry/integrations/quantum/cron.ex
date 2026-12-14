@@ -99,10 +99,14 @@ defmodule Sentry.Integrations.Quantum.Cron do
       "@yearly" -> [type: :interval, value: 1, unit: :year]
       "@annually" -> [type: :interval, value: 1, unit: :year]
       "@reboot" -> nil
-      cron_expr when is_binary(cron_expr) -> [type: :crontab, value: cron_expr]
+      cron_expr when is_binary(cron_expr) -> [type: :crontab, value: drop_any_year(cron_expr)]
       _other -> nil
     end
   end
+
+  # Composed expressions end with a year field, but Sentry only accepts 5-field crontabs.
+  # A restricted year is kept, as dropping it would change the schedule.
+  defp drop_any_year(cron_expr), do: String.replace_suffix(cron_expr, " *", "")
 
   defp duration_in_seconds(%{duration: duration} = _measurements) do
     duration
