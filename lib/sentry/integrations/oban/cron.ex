@@ -215,8 +215,7 @@ defmodule Sentry.Integrations.Oban.Cron do
       "@yearly" -> [schedule: [type: :interval, value: 1, unit: :year]]
       "@annually" -> [schedule: [type: :interval, value: 1, unit: :year]]
       "@reboot" -> []
-      cron_expr when is_binary(cron_expr) -> [schedule: [type: :crontab, value: cron_expr]]
-      _other -> []
+      cron_expr -> [schedule: [type: :crontab, value: cron_expr]]
     end
   end
 
