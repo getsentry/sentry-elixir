@@ -71,7 +71,7 @@ defmodule Sentry.Integrations.Quantum.CronTest do
       monitor_config: %{
         "schedule" => %{
           "type" => "crontab",
-          "value" => "0 0 * * * *"
+          "value" => "0 0 * * *"
         },
         "timezone" => "Etc/UTC"
       }
@@ -110,7 +110,7 @@ defmodule Sentry.Integrations.Quantum.CronTest do
         "max_runtime" => 42,
         "schedule" => %{
           "type" => "crontab",
-          "value" => "0 0 * * * *"
+          "value" => "0 0 * * *"
         },
         "timezone" => "Europe/Rome"
       }
@@ -144,7 +144,7 @@ defmodule Sentry.Integrations.Quantum.CronTest do
       monitor_config: %{
         "schedule" => %{
           "type" => "crontab",
-          "value" => "0 0 * * * *"
+          "value" => "0 0 * * *"
         },
         "timezone" => "Europe/Rome"
       }
@@ -177,7 +177,7 @@ defmodule Sentry.Integrations.Quantum.CronTest do
       monitor_config: %{
         "schedule" => %{
           "type" => "crontab",
-          "value" => "0 0 * * * *"
+          "value" => "0 0 * * *"
         },
         "timezone" => "Etc/UTC"
       }
