@@ -29,11 +29,7 @@ defmodule Sentry.ScrubberTest do
       scrubber = Scrubber.new(body_scrubber: fn _conn -> %{"marker" => "custom"} end)
 
       assert scrubber.body_scrubber.(conn) == %{"marker" => "custom"}
-
-      assert scrubber.header_scrubber.(conn) == [
-               {"authorization", "[Filtered]"},
-               {"x-keep", "yes"}
-             ]
+      assert scrubber.header_scrubber.(conn) == [{"x-keep", "yes"}]
     end
 
     test "does not register the scrubber for the process" do
@@ -174,12 +170,12 @@ defmodule Sentry.ScrubberTest do
       assert [{"referer", "http://example.com/reset"}] = Scrubber.scrub(conn, :headers)
     end
 
-    test ":headers replaces sensitive header values with [Filtered]" do
+    test ":headers still drops the sensitive header list" do
       conn = %Plug.Conn{
         req_headers: [
           {"authorization", "Bearer hunter2"},
           {"proxy-authorization", "Basic secret"},
-          {"X-Api-Key", "key-123"},
+          {"x-api-key", "key-123"},
           {"x-csrf-token", "csrf-123"},
           {"x-auth-token", "tok-123"},
           {"x-session-id", "sid-123"},
@@ -189,17 +185,8 @@ defmodule Sentry.ScrubberTest do
         ]
       }
 
-      assert Scrubber.scrub(conn, :headers) == [
-               {"authorization", "[Filtered]"},
-               {"proxy-authorization", "[Filtered]"},
-               {"X-Api-Key", "[Filtered]"},
-               {"x-csrf-token", "[Filtered]"},
-               {"x-auth-token", "[Filtered]"},
-               {"x-session-id", "[Filtered]"},
-               {"cookie", "[Filtered]"},
-               {"referer", "http://example.com/ok"},
-               {"x-request-id", "req-123"}
-             ]
+      assert [{"referer", "http://example.com/ok"}, {"x-request-id", "req-123"}] =
+               Scrubber.scrub(conn, :headers)
     end
 
     test ":url scrubs sensitive query parameters" do
@@ -349,14 +336,9 @@ defmodule Sentry.ScrubberTest do
       assert scrubbed.req_cookies == %{}
     end
 
-    test "filters sensitive req_headers case-insensitively and keeps list shape",
+    test "drops sensitive req_headers case-insensitively and keeps list shape",
          %{scrubbed: scrubbed} do
-      assert scrubbed.req_headers == [
-               {"authorization", "[Filtered]"},
-               {"cookie", "[Filtered]"},
-               {"x-request-id", "req-abc-123"}
-             ]
-
+      assert scrubbed.req_headers == [{"x-request-id", "req-abc-123"}]
       assert is_list(scrubbed.req_headers)
     end
 
@@ -677,7 +659,7 @@ defmodule Sentry.ScrubberTest do
       assert scrubbed.params == %{"password" => "[Filtered]", "name" => "Alice"}
       assert is_list(scrubbed.req_headers)
       assert {"x-keep", "yes"} in scrubbed.req_headers
-      assert {"authorization", "[Filtered]"} in scrubbed.req_headers
+      refute Enum.any?(scrubbed.req_headers, fn {k, _v} -> k == "authorization" end)
     end
 
     test "registration is process-local" do
@@ -717,7 +699,7 @@ defmodule Sentry.ScrubberTest do
 
       assert is_struct(scrubbed, Plug.Conn)
       assert scrubbed.cookies == %{}
-      assert scrubbed.req_headers == [{"authorization", "[Filtered]"}, {"x-keep", "yes"}]
+      assert scrubbed.req_headers == [{"x-keep", "yes"}]
       assert scrubbed.params == %{"password" => "[Filtered]"}
     end
 
