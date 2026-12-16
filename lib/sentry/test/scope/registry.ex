@@ -195,42 +195,6 @@ defmodule Sentry.Test.Scope.Registry do
     end
   end
 
-  @doc """
-  Returns the override for `key` from the first scope on `[self() | $callers]`
-  that has it set, or `:default` if no direct caller has overridden it.
-
-  Bypasses the full `resolve/1` chain (no allow / ancestor walk) so
-  callers — see `Sentry.Test.setup_collector/1` — can read this test's
-  "original" config value without picking up a concurrent test's
-  wrapping callback.
-  """
-  @spec lookup_caller_override(atom()) :: {:ok, term()} | :default
-  def lookup_caller_override(key) when is_atom(key) do
-    pids = [self() | Process.get(:"$callers", [])]
-
-    Enum.find_value(pids, :default, fn pid ->
-      with {:ok, scope} <- fetch(pid),
-           {:ok, _value} = found <- Scope.fetch_override(scope, key) do
-        found
-      else
-        _ -> nil
-      end
-    end)
-  end
-
-  @doc """
-  Returns the list of currently-active scope structs. Scans
-  `:persistent_term.get/0` (an O(N) operation across the whole BEAM
-  term table) — reserve for non-hot-path uses (debugging, tests of the
-  registry itself). Resolution uses the reverse-index lookups above.
-  """
-  @spec list_active() :: [Scope.t()]
-  def list_active do
-    for {{@scope_key, pid}, %Scope{} = scope} <- :persistent_term.get(),
-        Process.alive?(pid),
-        do: scope
-  end
-
   @spec resolve(pid()) :: resolution()
   def resolve(pid) when is_pid(pid) do
     if active_count() == 0 do
