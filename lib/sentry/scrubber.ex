@@ -539,10 +539,7 @@ defmodule Sentry.Scrubber do
   @spec scrub(map()) :: map()
   @spec scrub(term()) :: term()
 
-  def scrub(conn) when is_struct(conn, Plug.Conn), do: scrub(conn, [])
-
-  def scrub(struct) when is_struct(struct), do: scrub(struct, [])
-
+  # This also includes structs (such as %Plug.Conn{}), which scrub/2 dispatches on.
   def scrub(map) when is_map(map), do: scrub(map, [])
 
   def scrub(other), do: other
