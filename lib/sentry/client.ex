@@ -216,13 +216,6 @@ defmodule Sentry.Client do
     )
   end
 
-  defp encode_and_send(_event, _result_type = :async, _client, _request_retries) do
-    raise ArgumentError, """
-    the :async result type is not supported anymore. Instead, you can spawn a task yourself that \
-    then calls Sentry.send_event/2 with result: :sync. The effect is exactly the same.
-    """
-  end
-
   defp encode_and_send(%Event{} = event, _result_type = :sync, client, request_retries) do
     event
     |> Envelope.from_event()
