@@ -92,15 +92,8 @@ defmodule Sentry.Integrations.Quantum.Cron do
 
   defp schedule_opts(job) when is_struct(job, Quantum.Job) do
     case apply(Crontab.CronExpression.Composer, :compose, [job.schedule]) do
-      "@hourly" -> [type: :interval, value: 1, unit: :hour]
-      "@daily" -> [type: :interval, value: 1, unit: :day]
-      "@weekly" -> [type: :interval, value: 1, unit: :week]
-      "@monthly" -> [type: :interval, value: 1, unit: :month]
-      "@yearly" -> [type: :interval, value: 1, unit: :year]
-      "@annually" -> [type: :interval, value: 1, unit: :year]
       "@reboot" -> nil
-      cron_expr when is_binary(cron_expr) -> [type: :crontab, value: drop_any_year(cron_expr)]
-      _other -> nil
+      cron_expr -> [type: :crontab, value: drop_any_year(cron_expr)]
     end
   end
 
