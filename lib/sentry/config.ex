@@ -1497,16 +1497,6 @@ defmodule Sentry.Config do
     end
   end
 
-  def __validate_path__(nil), do: {:ok, nil}
-
-  def __validate_path__(path) when is_binary(path) do
-    if File.exists?(path) do
-      {:ok, path}
-    else
-      {:error, "path does not exist"}
-    end
-  end
-
   def __validate_sample_rate__(float) do
     if is_float(float) and float >= 0.0 and float <= 1.0 do
       {:ok, float}
