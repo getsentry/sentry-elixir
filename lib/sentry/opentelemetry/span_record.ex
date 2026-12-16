@@ -48,8 +48,6 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
       attrs =
         otel_attrs
-        |> Keyword.delete(:attributes)
-        |> Keyword.delete(:links)
         |> Keyword.merge(
           trace_id: cast_trace_id(otel_attrs[:trace_id]),
           span_id: cast_span_id(otel_attrs[:span_id]),

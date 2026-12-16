@@ -9,7 +9,6 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     alias OpenTelemetry.{Span, Tracer}
     alias Sentry.Callback
     alias Sentry.ClientReport
-    alias SamplingContext
 
     @behaviour :otel_sampler
 
