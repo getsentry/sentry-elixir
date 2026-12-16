@@ -66,11 +66,6 @@ defmodule Sentry.TestHelpers do
     :ok
   end
 
-  @spec all_config() :: keyword()
-  def all_config do
-    Enum.sort(for {{:sentry_config, key}, value} <- :persistent_term.get(), do: {key, value})
-  end
-
   @doc """
   Returns `value` unchanged, but typed as `term()`.
 
