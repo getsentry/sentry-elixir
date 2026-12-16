@@ -195,8 +195,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       # and we don't want Sentry to be responsible for that.
       kind, reason ->
         LoggerUtils.error(
-          "Sentry.LiveView.on_mount hook errored out: #{Exception.format(kind, reason)}",
-          event_source: :logger
+          "Sentry.LiveView.on_mount hook errored out: #{Exception.format(kind, reason)}"
         )
 
         {:cont, socket}
