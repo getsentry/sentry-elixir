@@ -236,6 +236,47 @@ defmodule Sentry.LoggerHandler.LogsTest do
       assert log.parameters == ["Jane", "NYC"]
     end
 
+    test "excludes named parameters that were not provided" do
+      Logger.info("Hi %{name} from %{city}", parameters: %{name: "J"})
+
+      log = assert_sentry_log(:info, "Hi J from %{city}")
+      assert log.template == "Hi %{name} from %{city}"
+      assert log.parameters == ["J"]
+
+      attributes = Sentry.LogEvent.to_map(log).attributes
+      assert attributes["sentry.message.parameter.0"].value == "J"
+      refute Map.has_key?(attributes, "sentry.message.parameter.1")
+
+      Logger.info("Hey %{name} from %{city}", parameters: %{city: "Oslo"})
+
+      log = assert_sentry_log(:info, "Hey %{name} from Oslo")
+      assert log.parameters == ["Oslo"]
+    end
+
+    test "keeps explicitly provided nil named parameters" do
+      Logger.info("Hi %{name} from %{city}", parameters: %{name: "J", city: nil})
+
+      log = assert_sentry_log(:info, "Hi J from nil")
+      assert log.template == "Hi %{name} from %{city}"
+      assert log.parameters == ["J", "nil"]
+    end
+
+    test "does not include template attributes when no named parameters match" do
+      Logger.info("Hi %{name} from %{city}", parameters: %{country: "Norway"})
+
+      log = assert_sentry_log(:info, "Hi %{name} from %{city}")
+      assert is_nil(log.template)
+      assert is_nil(log.parameters)
+
+      attributes = Sentry.LogEvent.to_map(log).attributes
+      refute Map.has_key?(attributes, "sentry.message.template")
+
+      refute Enum.any?(
+               Map.keys(attributes),
+               &String.starts_with?(&1, "sentry.message.parameter.")
+             )
+    end
+
     test "does not include template attributes for plain string messages" do
       Logger.info("Simple log message")
 

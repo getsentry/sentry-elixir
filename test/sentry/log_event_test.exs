@@ -97,31 +97,6 @@ defmodule Sentry.LogEventTest do
       end
     end
 
-    test "keeps unmatched %{key} placeholders untouched and preserves explicit nil values" do
-      log_event = %{
-        level: :info,
-        msg: {:string, "Hi %{name} from %{city}"},
-        meta: %{time: 1_000_000_000}
-      }
-
-      missing = LogEvent.from_logger_event(log_event, %{}, %{name: "J"})
-
-      assert missing.body == "Hi J from %{city}"
-      assert missing.template == "Hi %{name} from %{city}"
-      assert missing.parameters == ["J", "%{city}"]
-
-      missing_first = LogEvent.from_logger_event(log_event, %{}, %{city: "Oslo"})
-
-      assert missing_first.body == "Hi %{name} from Oslo"
-      assert missing_first.parameters == ["%{name}", "Oslo"]
-
-      explicit_nil = LogEvent.from_logger_event(log_event, %{}, %{name: "J", city: nil})
-
-      assert explicit_nil.body == "Hi J from nil"
-      assert explicit_nil.template == "Hi %{name} from %{city}"
-      assert explicit_nil.parameters == ["J", "nil"]
-    end
-
     test "preserves parameter types with %s placeholders" do
       log_event = %{
         level: :info,

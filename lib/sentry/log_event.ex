@@ -161,20 +161,24 @@ defmodule Sentry.LogEvent do
     # Extract keys in the order they appear in the template
     keys = extract_named_placeholder_keys(message)
 
-    # Convert to list of values in template order for storage. A key without a
-    # parameter keeps its slot, so the following values don't shift position.
+    # Convert to list of values in template order for storage. Keys without a
+    # parameter are excluded, as only actual parameter values are reported.
     processed_params =
-      Enum.map(keys, fn key ->
+      Enum.flat_map(keys, fn key ->
         case fetch_named_parameter(parameters, key) do
-          {:ok, value} -> sanitize_attribute_value(value)
-          :error -> "%{#{key}}"
+          {:ok, value} -> [sanitize_attribute_value(value)]
+          :error -> []
         end
       end)
 
     # Interpolate %{key} placeholders
     body = interpolate_named_placeholders(message, parameters)
 
-    {body, message, processed_params}
+    if processed_params == [] do
+      {body, nil, nil}
+    else
+      {body, message, processed_params}
+    end
   end
 
   # Extract keys from %{key} placeholders in order of appearance
