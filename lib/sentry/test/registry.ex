@@ -6,8 +6,7 @@ defmodule Sentry.Test.Registry do
   alias Sentry.LoggerUtils
 
   # Bypass and Plug.Conn may not be available at compile time (optional deps).
-  @compile {:no_warn_undefined,
-            [Bypass, Bypass.Instance, Bypass.Supervisor, Plug.Conn, NimbleOwnership]}
+  @compile {:no_warn_undefined, [Bypass, Bypass.Instance, Bypass.Supervisor, Plug.Conn]}
 
   @ownership_server Sentry.Test.OwnershipServer
   @scope_key :sentry_test_scope
