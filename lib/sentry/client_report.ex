@@ -48,7 +48,7 @@ defmodule Sentry.ClientReport do
         }
 
   @enforce_keys [:timestamp, :discarded_events]
-  defstruct [:timestamp, discarded_events: %{}]
+  defstruct [:timestamp, :discarded_events]
 
   @doc false
   @spec reasons() :: [reason(), ...]
