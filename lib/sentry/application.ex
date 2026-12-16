@@ -7,8 +7,6 @@ defmodule Sentry.Application do
   alias Sentry.LoggerUtils
   alias Sentry.Metric
 
-  @compile {:no_warn_undefined, [NimbleOwnership]}
-
   @impl true
   def start(_type, _opts) do
     config = Config.validate!()
@@ -34,14 +32,10 @@ defmodule Sentry.Application do
 
     maybe_test_registry =
       if Config.test_mode?() do
-        if Code.ensure_loaded?(NimbleOwnership) do
-          [
-            {NimbleOwnership, name: Sentry.Test.OwnershipServer},
-            Sentry.Test.Registry
-          ]
-        else
-          [Sentry.Test.Registry]
-        end
+        [
+          {NimbleOwnership, name: Sentry.Test.OwnershipServer},
+          Sentry.Test.Registry
+        ]
       else
         []
       end
