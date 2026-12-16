@@ -191,8 +191,8 @@ defmodule Sentry.Context do
       tags: Map.get(context, @tags_key, %{}),
       extra: Map.get(context, @extra_key, %{}),
       request: Map.get(context, @request_key, %{}),
-      breadcrumbs: Map.get(context, @breadcrumbs_key, []) |> Enum.reverse() |> Enum.to_list(),
-      attachments: Map.get(context, @attachments_key, []) |> Enum.reverse() |> Enum.to_list()
+      breadcrumbs: Map.get(context, @breadcrumbs_key, []) |> Enum.reverse(),
+      attachments: Map.get(context, @attachments_key, []) |> Enum.reverse()
     }
   end
 
