@@ -69,6 +69,7 @@ defmodule Sentry.Transport do
 
   defp post_filtered_envelope(client, %Envelope{items: items} = envelope, body, retries_left) do
     {endpoint, headers} = get_endpoint_and_headers()
+    {headers, body} = maybe_compress(headers, body)
 
     case request(client, endpoint, headers, body) do
       {:ok, id} ->
@@ -216,6 +217,14 @@ defmodule Sentry.Transport do
       _other ->
         nil
     end)
+  end
+
+  defp maybe_compress(headers, body) do
+    if Config.http_compression?() do
+      {[{"Content-Encoding", "gzip"} | headers], :zlib.gzip(body)}
+    else
+      {headers, body}
+    end
   end
 
   defp get_endpoint_and_headers do

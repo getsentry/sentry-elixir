@@ -637,6 +637,12 @@ defmodule Sentry.Test do
     Bypass.stub(bypass, "POST", "/api/1/envelope/", fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
 
+      body =
+        case Plug.Conn.get_req_header(conn, "content-encoding") do
+          ["gzip"] -> :zlib.gunzip(body)
+          _other -> body
+        end
+
       if matches_type_filter?(body, type_filter) do
         send(test_pid, {:bypass_envelope, ref, body})
       end
