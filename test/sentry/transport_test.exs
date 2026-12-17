@@ -58,7 +58,9 @@ defmodule Sentry.TransportTest do
 
         if Code.ensure_loaded?(:zstd) do
           assert Plug.Conn.get_req_header(conn, "content-encoding") == ["zstd"]
-          assert Envelope.to_binary(envelope) == {:ok, IO.iodata_to_binary(:zstd.decompress(body))}
+
+          assert Envelope.to_binary(envelope) ==
+                   {:ok, IO.iodata_to_binary(:zstd.decompress(body))}
         else
           assert Plug.Conn.get_req_header(conn, "content-encoding") == ["gzip"]
           assert Envelope.to_binary(envelope) == {:ok, :zlib.gunzip(body)}
