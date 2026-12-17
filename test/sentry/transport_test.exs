@@ -47,6 +47,21 @@ defmodule Sentry.TransportTest do
       assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
     end
 
+    test "gzips the payload when :http_compression is enabled", %{bypass: bypass} do
+      put_test_config(http_compression: true)
+      envelope = Envelope.from_event(Event.create_event(message: "Hello 1"))
+
+      Bypass.expect(bypass, "POST", "/api/1/envelope/", fn conn ->
+        assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+        assert Plug.Conn.get_req_header(conn, "content-encoding") == ["gzip"]
+        assert Envelope.to_binary(envelope) == {:ok, :zlib.gunzip(body)}
+
+        Plug.Conn.resp(conn, 200, ~s<{"id":"123"}>)
+      end)
+
+      assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
+    end
+
     test "returns an error if the HTTP client returns a badly-typed response" do
       defmodule InvalidHTTPClient do
         def post(_endpoint, _headers, _body) do
