@@ -17,14 +17,6 @@ if config_env() == :test do
 
   if System.version() > "1.16.0" do
     config :logger, :default_handler, false
-
-    config :sentry, :logger, [
-      {:handler, :file_log, :logger_std_h,
-       %{
-         config: %{file: ~c"log/tests.log"},
-         formatter: Logger.Formatter.new()
-       }}
-    ]
   else
     config :logger, backends: []
   end
@@ -36,6 +28,3 @@ if config_env() == :test do
 end
 
 config :phoenix, :json_library, if(Code.ensure_loaded?(JSON), do: JSON, else: Jason)
-
-config :sentry,
-  client: Sentry.FinchClient
