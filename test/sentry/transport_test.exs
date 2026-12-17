@@ -1,6 +1,8 @@
 defmodule Sentry.TransportTest do
   use Sentry.Case, async: false
 
+  @compile {:no_warn_undefined, :zstd}
+
   import Sentry.TestHelpers
   import ExUnit.CaptureLog
 
@@ -47,19 +49,53 @@ defmodule Sentry.TransportTest do
       assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
     end
 
-    test "gzips the payload when :http_compression is enabled", %{bypass: bypass} do
+    test "compresses the payload when :http_compression is enabled", %{bypass: bypass} do
       put_test_config(http_compression: true)
       envelope = Envelope.from_event(Event.create_event(message: "Hello 1"))
 
       Bypass.expect(bypass, "POST", "/api/1/envelope/", fn conn ->
         assert {:ok, body, conn} = Plug.Conn.read_body(conn)
-        assert Plug.Conn.get_req_header(conn, "content-encoding") == ["gzip"]
-        assert Envelope.to_binary(envelope) == {:ok, :zlib.gunzip(body)}
+
+        if Code.ensure_loaded?(:zstd) do
+          assert Plug.Conn.get_req_header(conn, "content-encoding") == ["zstd"]
+          assert Envelope.to_binary(envelope) == {:ok, IO.iodata_to_binary(:zstd.decompress(body))}
+        else
+          assert Plug.Conn.get_req_header(conn, "content-encoding") == ["gzip"]
+          assert Envelope.to_binary(envelope) == {:ok, :zlib.gunzip(body)}
+        end
 
         Plug.Conn.resp(conn, 200, ~s<{"id":"123"}>)
       end)
 
       assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
+    end
+
+    if Code.ensure_loaded?(:zstd) do
+      test "falls back to gzip for good after a 415 for zstd", %{bypass: bypass} do
+        put_test_config(http_compression: true)
+        on_exit(fn -> :persistent_term.erase({Transport, :zstd_rejected}) end)
+        envelope = Envelope.from_event(Event.create_event(message: "Hello 1"))
+        test_pid = self()
+
+        Bypass.expect(bypass, "POST", "/api/1/envelope/", fn conn ->
+          assert {:ok, _body, conn} = Plug.Conn.read_body(conn)
+          [encoding] = Plug.Conn.get_req_header(conn, "content-encoding")
+          send(test_pid, {:encoding, encoding})
+
+          case encoding do
+            "zstd" -> Plug.Conn.resp(conn, 415, "Unsupported Media Type")
+            "gzip" -> Plug.Conn.resp(conn, 200, ~s<{"id":"123"}>)
+          end
+        end)
+
+        assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient, [])
+        assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient, [])
+
+        assert_received {:encoding, "zstd"}
+        assert_received {:encoding, "gzip"}
+        assert_received {:encoding, "gzip"}
+        refute_received {:encoding, _}
+      end
     end
 
     test "returns an error if the HTTP client returns a badly-typed response" do

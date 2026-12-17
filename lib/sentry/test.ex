@@ -52,7 +52,7 @@ defmodule Sentry.Test do
 
   @moduledoc since: "10.2.0"
 
-  @compile {:no_warn_undefined, [Bypass, Plug.Conn]}
+  @compile {:no_warn_undefined, [Bypass, Plug.Conn, :zstd]}
 
   @ownership_server Sentry.Test.OwnershipServer
 
@@ -640,6 +640,7 @@ defmodule Sentry.Test do
       body =
         case Plug.Conn.get_req_header(conn, "content-encoding") do
           ["gzip"] -> :zlib.gunzip(body)
+          ["zstd"] -> IO.iodata_to_binary(:zstd.decompress(body))
           _other -> body
         end
 
