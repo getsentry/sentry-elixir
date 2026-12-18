@@ -116,7 +116,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() and
       if map_size(carrier) > 0 do
         # Check if we need to attach context (e.g., in tests where Bandit didn't run)
         # In production, Bandit will have already attached the context
-        maybe_attach_context_from_headers(conn, carrier)
+        maybe_attach_context_from_headers(carrier)
 
         Plug.Conn.put_session(conn, @session_key, carrier)
       else
@@ -129,7 +129,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() and
 
     # Only attach context if there's no valid span context already
     # This handles test scenarios where Bandit didn't run
-    defp maybe_attach_context_from_headers(_conn, carrier) do
+    defp maybe_attach_context_from_headers(carrier) do
       current_span_ctx = :otel_tracer.current_span_ctx()
 
       if has_valid_span?(current_span_ctx) do
@@ -155,7 +155,6 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() and
     end
 
     # Check if span context has a valid (non-zero) trace ID
-    defp has_valid_span?(:undefined), do: false
     defp has_valid_span?(span_ctx(trace_id: trace_id)) when trace_id != 0, do: true
     defp has_valid_span?(_), do: false
 
