@@ -251,6 +251,20 @@ defmodule Sentry.LoggerHandler.LogsTest do
 
       log = assert_sentry_log(:info, "Hey %{name} from Oslo")
       assert log.parameters == ["Oslo"]
+
+      attributes = Sentry.LogEvent.to_map(log).attributes
+      refute Map.has_key?(attributes, "sentry.message.parameter.0")
+      assert attributes["sentry.message.parameter.1"].value == "Oslo"
+    end
+
+    test "does not report a parameter under the index of an earlier missing placeholder" do
+      Logger.info("Hey %{name} from %{city}", parameters: %{city: "Oslo"})
+
+      log = assert_sentry_log(:info, "Hey %{name} from Oslo")
+
+      attributes = Sentry.LogEvent.to_map(log).attributes
+      refute Map.has_key?(attributes, "sentry.message.parameter.0")
+      assert attributes["sentry.message.parameter.1"].value == "Oslo"
     end
 
     test "keeps explicitly provided nil named parameters" do

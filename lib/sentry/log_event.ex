@@ -25,7 +25,8 @@ defmodule Sentry.LogEvent do
           span_id: String.t() | nil,
           attributes: map(),
           template: String.t() | nil,
-          parameters: list() | nil
+          parameters: list() | nil,
+          parameter_indexes: [non_neg_integer()] | nil
         }
 
   @enforce_keys [:level, :body, :timestamp]
@@ -37,6 +38,7 @@ defmodule Sentry.LogEvent do
     :span_id,
     :template,
     :parameters,
+    :parameter_indexes,
     attributes: %{}
   ]
 
@@ -112,6 +114,7 @@ defmodule Sentry.LogEvent do
       span_id: span_id,
       template: template,
       parameters: processed_params,
+      parameter_indexes: named_parameter_indexes(msg, template, parameters),
       attributes: attrs
     }
   end
@@ -187,6 +190,17 @@ defmodule Sentry.LogEvent do
     |> Regex.scan(template)
     |> Enum.map(fn [_, key] -> key end)
   end
+
+  # Template positions of the provided named parameters, so that a missing one
+  # doesn't shift the `sentry.message.parameter.X` index of those after it
+  defp named_parameter_indexes({:string, _}, template, parameters)
+       when is_binary(template) and is_map(parameters) do
+    for {key, index} <- Enum.with_index(extract_named_placeholder_keys(template)),
+        match?({:ok, _}, fetch_named_parameter(parameters, key)),
+        do: index
+  end
+
+  defp named_parameter_indexes(_msg, _template, _parameters), do: nil
 
   # Replace %s placeholders with parameter values (positional)
   # The template is split before substituting, so %s markers found inside parameter
@@ -306,23 +320,30 @@ defmodule Sentry.LogEvent do
     |> put_sentry_attr_if("sentry.environment", Config.environment_name())
     |> put_sentry_attr_if("sentry.release", Config.release())
     |> put_sentry_attr_if("sentry.address", Config.server_name())
-    |> put_message_template_attrs(log_event.template, log_event.parameters)
+    |> put_message_template_attrs(log_event)
   end
 
   # Add message template and parameter attributes when present
-  defp put_message_template_attrs(attrs, nil, _parameters), do: attrs
-  defp put_message_template_attrs(attrs, _template, nil), do: attrs
-  defp put_message_template_attrs(attrs, _template, []), do: attrs
+  defp put_message_template_attrs(attrs, %__MODULE__{template: nil}), do: attrs
+  defp put_message_template_attrs(attrs, %__MODULE__{parameters: nil}), do: attrs
+  defp put_message_template_attrs(attrs, %__MODULE__{parameters: []}), do: attrs
 
-  defp put_message_template_attrs(attrs, template, parameters) when is_list(parameters) do
+  defp put_message_template_attrs(attrs, %__MODULE__{parameters: parameters} = log_event)
+       when is_list(parameters) do
     attrs
-    |> put_sentry_attr("sentry.message.template", template)
-    |> put_parameter_attrs(parameters)
+    |> put_sentry_attr("sentry.message.template", log_event.template)
+    |> put_parameter_attrs(parameters, log_event.parameter_indexes)
   end
 
-  defp put_parameter_attrs(attrs, parameters) do
+  defp put_parameter_attrs(attrs, parameters, indexes) do
+    # Fall back to list positions if the parameters were changed after the event was built
+    indexes =
+      if is_list(indexes) and length(indexes) == length(parameters),
+        do: indexes,
+        else: 0..(length(parameters) - 1)
+
     parameters
-    |> Enum.with_index()
+    |> Enum.zip(indexes)
     |> Enum.reduce(attrs, fn {value, index}, acc ->
       put_sentry_attr(acc, "sentry.message.parameter.#{index}", value)
     end)
