@@ -1585,14 +1585,6 @@ defmodule Sentry.Config do
     {:error, "expected :json_library to be a module, got: #{inspect(other)}"}
   end
 
-  def __validate_struct__(term, key, mod) do
-    if is_struct(term, mod) do
-      {:ok, term}
-    else
-      {:error, "expected #{inspect(key)} to be a #{inspect(mod)} struct, got: #{inspect(term)}"}
-    end
-  end
-
   def __validate_source_code_exclude_pattern__(term) when is_struct(term, Regex) do
     {:ok, term}
   end
