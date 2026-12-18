@@ -23,6 +23,13 @@ defmodule Sentry.Transport do
   @sentry_version 5
   @sentry_client "sentry-elixir/#{Mix.Project.config()[:version]}"
 
+  # `:zstd` is part of OTP 28+.
+  @compile {:no_warn_undefined, :zstd}
+
+  # Set once Sentry answers a zstd body with 415 (self-hosted Relay before 24.10.0),
+  # so that the rest of this VM's lifetime uses gzip.
+  @zstd_rejected_key {__MODULE__, :zstd_rejected}
+
   @spec default_retries() :: [pos_integer(), ...]
   def default_retries do
     @default_retries
@@ -70,7 +77,7 @@ defmodule Sentry.Transport do
   defp post_filtered_envelope(client, %Envelope{items: items} = envelope, body, retries_left) do
     {endpoint, headers} = get_endpoint_and_headers()
 
-    case request(client, endpoint, headers, body) do
+    case compressed_request(client, endpoint, headers, body, content_encoding()) do
       {:ok, id} ->
         {:ok, id}
 
@@ -217,6 +224,34 @@ defmodule Sentry.Transport do
         nil
     end)
   end
+
+  defp content_encoding do
+    cond do
+      not Config.http_compression?() -> nil
+      Code.ensure_loaded?(:zstd) and not :persistent_term.get(@zstd_rejected_key, false) -> "zstd"
+      true -> "gzip"
+    end
+  end
+
+  defp compressed_request(client, endpoint, headers, body, nil) do
+    request(client, endpoint, headers, body)
+  end
+
+  defp compressed_request(client, endpoint, headers, body, encoding) do
+    headers = [{"Content-Encoding", encoding} | headers]
+
+    case request(client, endpoint, headers, compress(encoding, body)) do
+      {:error, {:http, {415, _headers, _body}}} when encoding == "zstd" ->
+        :persistent_term.put(@zstd_rejected_key, true)
+        compressed_request(client, endpoint, tl(headers), body, "gzip")
+
+      result ->
+        result
+    end
+  end
+
+  defp compress("gzip", body), do: :zlib.gzip(body)
+  defp compress("zstd", body), do: IO.iodata_to_binary(:zstd.compress(body))
 
   defp get_endpoint_and_headers do
     %Sentry.DSN{} = dsn = Config.dsn()
