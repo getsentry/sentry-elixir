@@ -143,28 +143,13 @@ defmodule Sentry.TelemetryProcessor do
           Event.t() | CheckIn.t() | Transaction.t() | LogEvent.t() | Metric.t()
         ) ::
           :ok | {:ok, {:rate_limited, String.t()}}
-  def add(processor, %Event{} = item) when is_atom(processor),
-    do: add_to_buffer(processor, :error, item)
-
   def add(processor, %Event{} = item), do: add_to_buffer(processor, :error, item)
-
-  def add(processor, %CheckIn{} = item) when is_atom(processor),
-    do: add_to_buffer(processor, :check_in, item)
 
   def add(processor, %CheckIn{} = item), do: add_to_buffer(processor, :check_in, item)
 
-  def add(processor, %Transaction{} = item) when is_atom(processor),
-    do: add_to_buffer(processor, :transaction, item)
-
   def add(processor, %Transaction{} = item), do: add_to_buffer(processor, :transaction, item)
 
-  def add(processor, %LogEvent{} = item) when is_atom(processor),
-    do: add_to_buffer(processor, :log, item)
-
   def add(processor, %LogEvent{} = item), do: add_to_buffer(processor, :log, item)
-
-  def add(processor, %Metric{} = item) when is_atom(processor),
-    do: add_to_buffer(processor, :metric, item)
 
   def add(processor, %Metric{} = item), do: add_to_buffer(processor, :metric, item)
 
