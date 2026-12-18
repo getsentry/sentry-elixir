@@ -29,11 +29,10 @@ defmodule Sentry.Transport.Sender do
   @spec send_async(module(), Transaction.t()) :: :ok
   def send_async(client, %Transaction{} = transaction) when is_atom(client) do
     random_index = Enum.random(1..Transport.SenderPool.pool_size())
-    counter_key = Transport.SenderPool.increase_queued_transactions_counter()
 
     GenServer.cast(
       {:via, Registry, {@registry, random_index}},
-      {:send, client, transaction, counter_key}
+      {:send, client, transaction}
     )
   end
 
@@ -44,13 +43,9 @@ defmodule Sentry.Transport.Sender do
   ## Callbacks
 
   @impl GenServer
-  def init(options) do
+  def init(_options) do
     if function_exported?(Process, :set_label, 1) do
       apply(Process, :set_label, [__MODULE__])
-    end
-
-    if rate_limiter_table_name = Keyword.get(options, :rate_limiter_table_name) do
-      Process.put(:rate_limiter_table_name, rate_limiter_table_name)
     end
 
     {:ok, %__MODULE__{}}
@@ -73,7 +68,7 @@ defmodule Sentry.Transport.Sender do
 
   @impl GenServer
   def handle_cast(
-        {:send, client, %Transaction{} = transaction, counter_key},
+        {:send, client, %Transaction{} = transaction},
         %__MODULE__{} = state
       ) do
     retries = Application.get_env(:sentry, :request_retries, Transport.default_retries())
@@ -82,9 +77,6 @@ defmodule Sentry.Transport.Sender do
       transaction
       |> Envelope.from_transaction()
       |> Transport.encode_and_post_envelope(client, retries)
-
-    # We sent a transaction, so we can decrease the number of queued transactions.
-    Transport.SenderPool.decrease_queued_transactions_counter(counter_key)
 
     {:noreply, state}
   end

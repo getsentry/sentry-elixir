@@ -4,7 +4,6 @@ defmodule Sentry.Transport.SenderPool do
   use Supervisor
 
   @queued_events_key {__MODULE__, :queued_events}
-  @queued_transactions_key {__MODULE__, :queued_transactions}
 
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link([] = _opts) do
@@ -15,9 +14,6 @@ defmodule Sentry.Transport.SenderPool do
   def init([]) do
     queued_events_counter = :counters.new(1, [])
     :persistent_term.put(@queued_events_key, queued_events_counter)
-
-    queued_transactions_counter = :counters.new(1, [])
-    :persistent_term.put(@queued_transactions_key, queued_transactions_counter)
 
     children =
       for index <- 1..pool_size() do
@@ -49,25 +45,8 @@ defmodule Sentry.Transport.SenderPool do
     key
   end
 
-  @spec increase_queued_transactions_counter() :: term()
-  def increase_queued_transactions_counter do
-    key = queued_transactions_key()
-    counter = :persistent_term.get(key)
-    :counters.add(counter, 1, 1)
-    key
-  end
-
-  # Accept optional key to decrement the correct counter (used by Sender)
   @spec decrease_queued_events_counter(term()) :: :ok
-  def decrease_queued_events_counter(key \\ nil) do
-    key = key || queued_events_key()
-    counter = :persistent_term.get(key)
-    :counters.sub(counter, 1, 1)
-  end
-
-  @spec decrease_queued_transactions_counter(term()) :: :ok
-  def decrease_queued_transactions_counter(key \\ nil) do
-    key = key || queued_transactions_key()
+  def decrease_queued_events_counter(key) do
     counter = :persistent_term.get(key)
     :counters.sub(counter, 1, 1)
   end
@@ -81,9 +60,5 @@ defmodule Sentry.Transport.SenderPool do
   # Allow per-process override of counter keys (for test isolation)
   defp queued_events_key do
     Process.get(:sentry_queued_events_key, @queued_events_key)
-  end
-
-  defp queued_transactions_key do
-    Process.get(:sentry_queued_transactions_key, @queued_transactions_key)
   end
 end

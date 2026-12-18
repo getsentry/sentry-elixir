@@ -62,15 +62,12 @@ defmodule Sentry.Case do
   defp setup_sender_pool_counters do
     uid = System.unique_integer([:positive])
     events_key = {Sentry.Transport.SenderPool, {:queued_events, uid}}
-    transactions_key = {Sentry.Transport.SenderPool, {:queued_transactions, uid}}
 
-    # Create fresh counters with unique keys
+    # Create a fresh counter with a unique key
     :persistent_term.put(events_key, :counters.new(1, []))
-    :persistent_term.put(transactions_key, :counters.new(1, []))
 
-    # Store keys in process dictionary so SenderPool uses them
+    # Store key in process dictionary so SenderPool uses it
     Process.put(:sentry_queued_events_key, events_key)
-    Process.put(:sentry_queued_transactions_key, transactions_key)
   end
 
   defp setup_span_storage(opts) do
