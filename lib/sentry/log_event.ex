@@ -100,7 +100,8 @@ defmodule Sentry.LogEvent do
 
     # Extract message and potentially template/params from the msg
     # If user provided parameters via metadata, use those for interpolation
-    {body, template, processed_params} = extract_message_with_template(msg, parameters)
+    {body, template, processed_params, parameter_indexes} =
+      extract_message_with_template(msg, parameters)
 
     # Extract trace context if available, generate trace_id if not present
     {trace_id, span_id} = extract_trace_context(log_event)
@@ -114,7 +115,7 @@ defmodule Sentry.LogEvent do
       span_id: span_id,
       template: template,
       parameters: processed_params,
-      parameter_indexes: named_parameter_indexes(msg, template, parameters),
+      parameter_indexes: parameter_indexes,
       attributes: attrs
     }
   end
@@ -144,9 +145,9 @@ defmodule Sentry.LogEvent do
   # Supports both:
   #   - Positional: "Hello %s" with ["Jane"]
   #   - Named: "Hello %{name}" with %{name: "Jane"}
-  # Returns {body, template, parameters} tuple
-  defp interpolate_template(message, []), do: {message, nil, nil}
-  defp interpolate_template(message, params) when params == %{}, do: {message, nil, nil}
+  # Returns {body, template, parameters, parameter_indexes} tuple
+  defp interpolate_template(message, []), do: {message, nil, nil, nil}
+  defp interpolate_template(message, params) when params == %{}, do: {message, nil, nil, nil}
 
   # Positional parameters: %s placeholders
   defp interpolate_template(message, parameters) when is_list(parameters) do
@@ -156,51 +157,41 @@ defmodule Sentry.LogEvent do
     # Interpolate %s placeholders
     body = interpolate_positional_placeholders(message, parameters)
 
-    {body, message, processed_params}
+    {body, message, processed_params, nil}
   end
 
   # Named parameters: %{key} placeholders
+  # Single pass over placeholder matches to build the interpolated body,
+  # sanitized parameter values, and their template positions together.
   defp interpolate_template(message, parameters) when is_map(parameters) do
-    # Extract keys in the order they appear in the template
-    keys = extract_named_placeholder_keys(message)
+    matches = Regex.scan(~r/%\{(\w+)\}/, message, return: :index)
 
-    # Convert to list of values in template order for storage. Keys without a
-    # parameter are excluded, as only actual parameter values are reported.
-    processed_params =
-      Enum.flat_map(keys, fn key ->
-        case fetch_named_parameter(parameters, key) do
-          {:ok, value} -> [sanitize_attribute_value(value)]
-          :error -> []
-        end
+    {iodata, params, indexes, pos, _index} =
+      Enum.reduce(matches, {[], [], [], 0, 0}, fn
+        [{match_start, match_len}, {key_start, key_len}], {iodata, params, indexes, pos, index} ->
+          prefix = binary_part(message, pos, match_start - pos)
+          key = binary_part(message, key_start, key_len)
+          next_pos = match_start + match_len
+
+          case fetch_named_parameter(parameters, key) do
+            {:ok, value} ->
+              {[to_string_for_interpolation(value), prefix | iodata],
+               [sanitize_attribute_value(value) | params], [index | indexes], next_pos, index + 1}
+
+            :error ->
+              placeholder = binary_part(message, match_start, match_len)
+              {[placeholder, prefix | iodata], params, indexes, next_pos, index + 1}
+          end
       end)
 
-    # Interpolate %{key} placeholders
-    body = interpolate_named_placeholders(message, parameters)
-
-    if processed_params == [] do
-      {body, nil, nil}
+    if params == [] do
+      {message, nil, nil, nil}
     else
-      {body, message, processed_params}
+      tail = binary_part(message, pos, byte_size(message) - pos)
+      body = IO.iodata_to_binary(Enum.reverse([tail | iodata]))
+      {body, message, Enum.reverse(params), Enum.reverse(indexes)}
     end
   end
-
-  # Extract keys from %{key} placeholders in order of appearance
-  defp extract_named_placeholder_keys(template) do
-    ~r/%\{(\w+)\}/
-    |> Regex.scan(template)
-    |> Enum.map(fn [_, key] -> key end)
-  end
-
-  # Template positions of the provided named parameters, so that a missing one
-  # doesn't shift the `sentry.message.parameter.X` index of those after it
-  defp named_parameter_indexes({:string, _}, template, parameters)
-       when is_binary(template) and is_map(parameters) do
-    for {key, index} <- Enum.with_index(extract_named_placeholder_keys(template)),
-        match?({:ok, _}, fetch_named_parameter(parameters, key)),
-        do: index
-  end
-
-  defp named_parameter_indexes(_msg, _template, _parameters), do: nil
 
   # Replace %s placeholders with parameter values (positional)
   # The template is split before substituting, so %s markers found inside parameter
@@ -215,16 +206,6 @@ defmodule Sentry.LogEvent do
       end)
 
     IO.iodata_to_binary([head | iodata])
-  end
-
-  # Replace %{key} placeholders with parameter values (named)
-  defp interpolate_named_placeholders(template, parameters) do
-    Regex.replace(~r/%\{(\w+)\}/, template, fn placeholder, key ->
-      case fetch_named_parameter(parameters, key) do
-        {:ok, value} -> to_string_for_interpolation(value)
-        :error -> placeholder
-      end
-    end)
   end
 
   defp fetch_named_parameter(parameters, key) do
@@ -266,16 +247,16 @@ defmodule Sentry.LogEvent do
 
   # Plain string message without parameters
   defp extract_message_with_template({:string, chardata}, nil) do
-    {IO.chardata_to_string(chardata), nil, nil}
+    {IO.chardata_to_string(chardata), nil, nil, nil}
   end
 
   # Report messages - no template support
   defp extract_message_with_template({:report, report}, _user_params) when is_map(report) do
-    {inspect(report), nil, nil}
+    {inspect(report), nil, nil, nil}
   end
 
   defp extract_message_with_template({:report, report}, _user_params) when is_list(report) do
-    {report |> Map.new() |> inspect(), nil, nil}
+    {report |> Map.new() |> inspect(), nil, nil, nil}
   end
 
   # Erlang format string with args - capture as template
@@ -285,10 +266,10 @@ defmodule Sentry.LogEvent do
     # :io_lib.format/2 reads binary formats byte by byte, so pass it a charlist
     body = template |> String.to_charlist() |> :io_lib.format(args) |> IO.chardata_to_string()
     processed_params = Enum.map(args, &sanitize_attribute_value/1)
-    {body, template, processed_params}
+    {body, template, processed_params, nil}
   end
 
-  defp extract_message_with_template(_other, _user_params), do: {"", nil, nil}
+  defp extract_message_with_template(_other, _user_params), do: {"", nil, nil, nil}
 
   # Convert from microseconds to seconds (float)
   defp extract_timestamp(%{meta: %{time: time}}) do
