@@ -214,8 +214,6 @@ defmodule Sentry.Sources do
     Enum.map(patterns, &compile_pattern/1)
   end
 
-  defp compile_patterns(nil), do: nil
-
   defp compile_pattern(pattern) when is_struct(pattern, Regex), do: pattern
 
   defp compile_pattern(pattern) when is_binary(pattern) do
