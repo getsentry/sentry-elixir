@@ -14,7 +14,6 @@ defmodule Sentry.Mixfile do
       package: package(),
       deps: deps(),
       elixirc_paths: elixirc_paths(Mix.env()),
-      test_paths: test_paths(System.get_env("SENTRY_INTEGRATION")),
       test_ignore_filters: [~r|/fixtures/|],
       dialyzer: [
         flags: [:unmatched_returns, :error_handling, :extra_return],
@@ -124,9 +123,6 @@ defmodule Sentry.Mixfile do
 
   defp elixirc_paths(:test), do: ["test/support"] ++ elixirc_paths(:dev)
   defp elixirc_paths(_other), do: ["lib"]
-
-  defp test_paths(nil), do: ["test"]
-  defp test_paths(integration), do: ["test_integrations/#{integration}/test"]
 
   defp deps do
     [
