@@ -447,9 +447,6 @@ defmodule Sentry.Test.Registry do
 
         :ok
 
-      nil ->
-        :ok
-
       _other ->
         :ok
     end
