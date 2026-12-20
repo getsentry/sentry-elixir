@@ -83,7 +83,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
 
     def with_org_id(header, org_id) do
       if org_id(header) == nil do
-        case header |> entries() |> Enum.reject(&empty_org_id_entry?/1) |> Enum.join(",") do
+        case header |> entries() |> Enum.reject(&org_id_entry?/1) |> Enum.join(",") do
           "" -> "sentry-org_id=" <> org_id
           stripped -> stripped <> ",sentry-org_id=" <> org_id
         end
@@ -106,13 +106,12 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       header
       |> entries()
       |> Enum.find_value(fn entry ->
-        case String.split(String.trim(entry), "=", parts: 2) do
-          [^key, value] ->
-            trimmed = String.trim(value)
-            if trimmed == "", do: nil, else: trimmed
-
-          _ ->
-            nil
+        with [name, value] <- String.split(entry, "=", parts: 2),
+             ^key <- String.trim(name),
+             {:ok, decoded} when decoded != "" <- decode(value) do
+          decoded
+        else
+          _ -> nil
         end
       end)
     end
@@ -128,9 +127,11 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
       if String.valid?(decoded), do: {:ok, decoded}, else: :error
     end
 
-    defp empty_org_id_entry?(entry) do
-      case String.split(String.trim(entry), "=", parts: 2) do
-        ["sentry-org_id", value] -> String.trim(value) == ""
+    # Only used when the header has no readable org ID, so any such entry is
+    # an empty or undecodable one.
+    defp org_id_entry?(entry) do
+      case String.split(entry, "=", parts: 2) do
+        [name, _value] -> String.trim(name) == "sentry-org_id"
         _ -> false
       end
     end
