@@ -57,14 +57,13 @@ defmodule Sentry.LoggerHandler.RateLimiter do
     atomics_ref = :atomics.new(_size = 1, signed: false)
     :persistent_term.put(persistent_term_key(id), {atomics_ref, max_events})
     _ = :timer.send_interval(interval, :tick)
-    {:ok, id}
+    {:ok, atomics_ref}
   end
 
   @impl GenServer
-  def handle_info(:tick, id) do
-    {atomics_ref, _max_events} = :persistent_term.get(persistent_term_key(id))
+  def handle_info(:tick, atomics_ref) do
     :ok = :atomics.put(atomics_ref, @atomics_index, 0)
-    {:noreply, id}
+    {:noreply, atomics_ref}
   end
 
   @compile {:inline, persistent_term_key: 1}

@@ -382,17 +382,14 @@ defmodule Sentry.LoggerHandler do
     # The :config key may not be here.
     sentry_config = Map.get(config, :config, %{})
 
-    handler_config = %__MODULE__{} |> cast_config(sentry_config) |> put_backends()
+    handler_config = sentry_config |> cast_config() |> put_backends()
 
     config = Map.put(config, :config, handler_config)
 
-    result =
-      if rate_limiting_config = config.config.rate_limiting do
-        _ = RateLimiter.start_under_sentry_supervisor(config.id, rate_limiting_config)
-        {:ok, config}
-      else
-        {:ok, config}
-      end
+    if rate_limiting_config = handler_config.rate_limiting do
+      _ = RateLimiter.start_under_sentry_supervisor(config.id, rate_limiting_config)
+      :ok
+    end
 
     # If a user explicitly registers their own Sentry.LoggerHandler (i.e., not the
     # auto-registered :sentry_log_handler), remove the auto-registered one to prevent
@@ -405,7 +402,7 @@ defmodule Sentry.LoggerHandler do
       :ok
     end
 
-    result
+    {:ok, config}
   end
 
   # Callback for :logger handlers
@@ -424,8 +421,8 @@ defmodule Sentry.LoggerHandler do
         new_config.config
       end
 
-    updated_config =
-      update_in(old_config, [:config], &(&1 |> cast_config(new_sentry_config) |> put_backends()))
+    handler_config = new_sentry_config |> cast_config() |> put_backends()
+    updated_config = Map.put(old_config, :config, handler_config)
 
     _ignored =
       cond do
@@ -482,15 +479,14 @@ defmodule Sentry.LoggerHandler do
 
   ## Helpers
 
-  defp cast_config(%__MODULE__{} = existing_config, new_config)
-       when is_map(new_config) or is_list(new_config) do
+  defp cast_config(new_config) when is_map(new_config) or is_list(new_config) do
     validated_config =
       new_config
       |> config_to_list()
       |> normalize_aliases()
       |> NimbleOptions.validate!(@options_schema)
 
-    config = struct!(existing_config, canonical_config(validated_config))
+    config = struct!(__MODULE__, canonical_config(validated_config))
 
     if config.sync_threshold && config.discard_threshold do
       raise ArgumentError,
