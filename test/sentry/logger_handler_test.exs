@@ -9,6 +9,18 @@ defmodule Sentry.LoggerHandlerTest do
 
   @moduletag :capture_log
 
+  defmodule PlugWithoutCapture do
+    use Plug.Router
+
+    plug :match
+    plug :dispatch
+
+    match "/error_route" do
+      _ = conn
+      raise RuntimeError, "Error"
+    end
+  end
+
   # This test is problematic on Elixir 1.14 and lower because of issues with logs
   # spilling due to a race condition that was fixed in 1.15+.
   if Version.match?(System.version(), "< 1.15.4") do
@@ -166,6 +178,17 @@ defmodule Sentry.LoggerHandlerTest do
   end
 
   describe "with Bandit" do
+    test "reports a Plug crash once when PlugCapture is not used", %{sender_ref: ref} do
+      start_supervised!({Bandit, plug: PlugWithoutCapture, port: 8003}, restart: :temporary)
+
+      Finch.build(:get, "http://127.0.0.1:8003/error_route", [], "", [])
+      |> Finch.request(Sentry.FinchClient)
+
+      assert_receive {^ref, event}, 1000
+      assert event.original_exception == %RuntimeError{message: "Error"}
+
+      refute_receive {^ref, _event}, 100
+    end
   end
 
   describe "with capture_log_messages: false" do
