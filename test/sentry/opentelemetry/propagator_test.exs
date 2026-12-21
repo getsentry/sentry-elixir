@@ -122,6 +122,17 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         assert :otel_tracestate.get("sentry-sample_rand", tracestate) == "0.123456"
       end
 
+      test "reads sample rate and random value with whitespace and properties" do
+        tracestate =
+          extracted_tracestate(
+            "1234567890abcdef1234567890abcdef-1234567890abcdef-1",
+            "sentry-sample_rate = 0.25;p=1, sentry-sample_rand =0.123456 ;p"
+          )
+
+        assert :otel_tracestate.get("sentry-sample_rate", tracestate) == "0.25"
+        assert :otel_tracestate.get("sentry-sample_rand", tracestate) == "0.123456"
+      end
+
       for {flag, sampled?} <- [{"1", true}, {"0", false}] do
         test "generates a random value consistent with an incoming sampled flag of #{flag} when the baggage has none" do
           tracestate =
@@ -353,6 +364,25 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
         assert log =~ ~r/domain=(\w+\.)*sentry/
       end
 
+      test "org ID mismatch is detected with whitespace and properties in baggage" do
+        put_test_config(
+          dsn: "https://key@o99.ingest.sentry.io/123",
+          strict_trace_continuation: false
+        )
+
+        getter = fn
+          "sentry-trace", _ -> "1234567890abcdef1234567890abcdef-1234567890abcdef-1"
+          "baggage", _ -> "sentry-public_key=key, sentry-org_id = 42;p=1"
+          _, _ -> :undefined
+        end
+
+        {ctx, log} =
+          with_log(fn -> Propagator.extract(:otel_ctx.new(), %{}, nil, getter, []) end)
+
+        assert Tracer.current_span_ctx(ctx) == :undefined
+        assert log =~ "org ID mismatch (sdk: \"99\", incoming: \"42\")"
+      end
+
       test "org ID mismatch: drops only Sentry entries from OpenTelemetry baggage" do
         put_test_config(
           dsn: "https://key@o99.ingest.sentry.io/123",
@@ -462,6 +492,19 @@ defmodule Sentry.OpenTelemetry.PropagatorTest do
           # Must not produce two sentry-org_id entries
           assert length(String.split(injected_baggage, "sentry-org_id=")) == 2,
                  "expected exactly one sentry-org_id entry, got: #{inspect(injected_baggage)}"
+        end
+      end
+
+      test "inject replaces an empty sentry-org_id entry written with whitespace" do
+        put_test_config(dsn: "https://key@o99.ingest.sentry.io/123")
+
+        Tracer.with_span "test_span" do
+          ctx = Baggage.put(:otel_ctx.get_current(), "sentry-trace_id=abc,sentry-org_id = ;p=1")
+
+          setter = fn key, value, carrier -> Map.put(carrier, key, value) end
+          carrier = Propagator.inject(ctx, %{}, setter, [])
+
+          assert carrier["baggage"] == "sentry-trace_id=abc,sentry-org_id=99"
         end
       end
 
