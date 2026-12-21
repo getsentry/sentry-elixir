@@ -38,36 +38,18 @@ defmodule Sentry.OpenTelemetry.VersionChecker do
   end
 
   defp check_dependency_version(dep, min_version) do
-    case get_loaded_version(dep) do
-      {:ok, loaded_version} ->
-        if version_compatible?(loaded_version, min_version) do
+    case Application.spec(dep, :vsn) do
+      nil ->
+        {:error, :not_loaded}
+
+      version ->
+        loaded_version = to_string(version)
+
+        if Version.compare(loaded_version, min_version) != :lt do
           :ok
         else
           {:error, {:version_too_old, loaded_version, min_version}}
         end
-
-      {:error, :not_loaded} ->
-        {:error, :not_loaded}
-    end
-  end
-
-  defp get_loaded_version(dep) do
-    apps = Application.loaded_applications()
-
-    case List.keyfind(apps, dep, 0) do
-      {^dep, _description, version} ->
-        {:ok, to_string(version)}
-
-      nil ->
-        {:error, :not_loaded}
-    end
-  end
-
-  defp version_compatible?(loaded_version, min_version) do
-    case Version.compare(loaded_version, min_version) do
-      :gt -> true
-      :eq -> true
-      :lt -> false
     end
   end
 end

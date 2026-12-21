@@ -50,17 +50,10 @@ defmodule Sentry.LoggerHandler.LogsBackend do
   defp extract_metadata(_log_meta, []), do: %{}
 
   defp extract_metadata(log_meta, :all) do
-    log_meta
-    |> Map.drop([:time, :gl, :report_cb, :domain, :mfa, :file, :line, :pid])
-    |> Enum.into(%{})
+    Map.drop(log_meta, [:time, :gl, :report_cb, :domain, :mfa, :file, :line, :pid])
   end
 
   defp extract_metadata(log_meta, metadata_keys) when is_list(metadata_keys) do
-    Enum.reduce(metadata_keys, %{}, fn key, acc ->
-      case Map.fetch(log_meta, key) do
-        {:ok, value} -> Map.put(acc, key, value)
-        :error -> acc
-      end
-    end)
+    Map.take(log_meta, metadata_keys)
   end
 end
