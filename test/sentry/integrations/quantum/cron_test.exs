@@ -184,6 +184,28 @@ defmodule Sentry.Integrations.Quantum.CronTest do
     )
   end
 
+  test "drops a zero seconds field from extended schedules", %{ref: ref} do
+    span_ref = make_ref()
+
+    :telemetry.execute([:quantum, :job, :start], %{}, %{
+      job:
+        Scheduler.new_job(
+          name: :test_job,
+          schedule: Crontab.CronExpression.Parser.parse!("0 30 2 * * *", true)
+        ),
+      telemetry_span_context: span_ref
+    })
+
+    [check_in_body] = SentryTest.collect_sentry_check_ins(ref, 1)
+
+    assert_sentry_report(check_in_body,
+      monitor_config: %{
+        "schedule" => %{"type" => "crontab", "value" => "30 2 * * *"},
+        "timezone" => "Etc/UTC"
+      }
+    )
+  end
+
   for {job_name, expected_slug} <- [
         {:some_job, "quantum-some-job"},
         {MyApp.MyJob, "quantum-my-app-my-job"}

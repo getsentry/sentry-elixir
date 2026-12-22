@@ -92,10 +92,19 @@ defmodule Sentry.Integrations.Quantum.Cron do
 
   defp schedule_opts(job) when is_struct(job, Quantum.Job) do
     case apply(Crontab.CronExpression.Composer, :compose, [job.schedule]) do
-      "@reboot" -> nil
-      cron_expr -> [type: :crontab, value: drop_any_year(cron_expr)]
+      "@reboot" ->
+        nil
+
+      cron_expr ->
+        value = cron_expr |> drop_zero_second(job.schedule) |> drop_any_year()
+        [type: :crontab, value: value]
     end
   end
+
+  # Extended expressions start with a seconds field. A zero seconds field can be dropped
+  # without changing the schedule.
+  defp drop_zero_second("0 " <> rest, %{extended: true, second: [0]}), do: rest
+  defp drop_zero_second(cron_expr, _schedule), do: cron_expr
 
   # Composed expressions end with a year field, but Sentry only accepts 5-field crontabs.
   # A restricted year is kept, as dropping it would change the schedule.
