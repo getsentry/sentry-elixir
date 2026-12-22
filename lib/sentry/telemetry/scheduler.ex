@@ -69,7 +69,7 @@ defmodule Sentry.Telemetry.Scheduler do
     :on_envelope,
     :capacity,
     :active_ref,
-    :active_item_count,
+    active_item_count: 0,
     queue: :queue.new(),
     size: 0
   ]
@@ -475,7 +475,7 @@ defmodule Sentry.Telemetry.Scheduler do
   defp transport_has_space?(%{on_envelope: cb}) when is_function(cb, 1), do: true
   defp transport_has_space?(%{size: size, capacity: capacity}), do: size < capacity
 
-  # Transport queue management (merged from QueueWorker)
+  # Transport queue management
 
   defp maybe_process_next(%{active_ref: ref} = state) when not is_nil(ref), do: state
 

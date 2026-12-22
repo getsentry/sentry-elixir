@@ -14,7 +14,7 @@ This is the official Sentry SDK for Elixir. It captures errors, monitors cron jo
 | `lib/sentry/config.ex` | Configuration validation and persistence |
 | `lib/sentry/transport.ex` | HTTP transport abstraction |
 | `lib/sentry/transport/` | Sender pool, rate limiter |
-| `lib/sentry/telemetry/` | Ring buffers, scheduler, queue worker |
+| `lib/sentry/telemetry/` | Ring buffers, categories, scheduler |
 | `lib/sentry/telemetry_processor.ex` | Supervisor for buffered event processing |
 | `lib/sentry/opentelemetry/` | OpenTelemetry span processor, sampler, propagator |
 | `lib/sentry/integrations/` | Oban, Quantum, Telemetry integrations |
@@ -68,11 +68,10 @@ After children start, integration handlers (Oban, Quantum, Telemetry) are attach
 
 The `TelemetryProcessor` is a supervisor managing the buffered event pipeline:
 
-- **4 Ring Buffers** — One per data category: error, check_in, transaction, log
-- **Scheduler** — Weighted round-robin scheduling (error=5, check_in=4, transaction=3, log=2)
-- **QueueWorker** — Bounded FIFO queue (default capacity 1000) between scheduler and HTTP transport
+- **5 Ring Buffers** — One per data category: error, check_in, transaction, log, metric
+- **Scheduler** — Weighted round-robin scheduling (error=5, check_in=4, transaction=3, log=2, metric=2) with an integrated bounded FIFO transport queue (default capacity 1000)
 
-Events flow: `Client → Buffer → Scheduler → QueueWorker → Transport`
+Events flow: `Client → Buffer → Scheduler → Transport`
 
 ### Send Modes
 

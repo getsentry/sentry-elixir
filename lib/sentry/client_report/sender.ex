@@ -25,7 +25,7 @@ defmodule Sentry.ClientReport.Sender do
 
   @client_report_reasons ClientReport.reasons()
 
-  @spec start_link([]) :: GenServer.on_start()
+  @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
   end

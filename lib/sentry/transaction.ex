@@ -44,6 +44,7 @@ defmodule Sentry.Transaction do
           %__MODULE__{
             # Required
             event_id: UUID.t(),
+            span_id: String.t(),
             start_timestamp: String.t() | number(),
             timestamp: String.t() | number(),
             platform: String.t(),

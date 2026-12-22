@@ -1245,7 +1245,6 @@ defmodule Sentry.Config do
        not is_nil(fetch!(:traces_sample_rate))) or not is_nil(get(:traces_sampler))
   end
 
-  @doc deprecated: "Use Sentry.Test instead. This option will be removed in v13.0.0."
   @spec test_mode?() :: boolean()
   def test_mode?, do: fetch!(:test_mode)
 

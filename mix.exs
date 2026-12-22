@@ -166,7 +166,7 @@ defmodule Sentry.Mixfile do
     ] ++ logger_backends_dep()
   end
 
-  # This will go away when we remove `LoggerBackend` in `14.0.0`
+  # Only needed to test the deprecated `Sentry.LoggerBackend` on Elixir >= 1.15.
   defp logger_backends_dep do
     if Version.match?(System.version(), ">= 1.15.0") do
       [{:logger_backends, "~> 1.0", only: [:test]}]
