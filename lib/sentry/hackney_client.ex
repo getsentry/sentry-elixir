@@ -36,7 +36,7 @@ defmodule Sentry.HackneyClient do
     else
       raise """
       cannot start the :sentry application because the HTTP client is set to \
-      Sentry.HackneyClient (which is the default), but the Hackney library is not loaded. \
+      Sentry.HackneyClient, but the Hackney library is not loaded. \
       Add :hackney to your dependencies to fix this.
       """
     end

@@ -5,7 +5,7 @@ defmodule Sentry.LogEvent do
   Log events follow the Sentry Logs Protocol as defined in:
   <https://develop.sentry.dev/sdk/telemetry/logs/>
 
-  This module is used internally by `Sentry.LogsHandler` to create structured
+  This module is used internally by `Sentry.LoggerHandler` to create structured
   log events from Erlang `:logger` events.
   """
   @moduledoc since: "12.0.0"
