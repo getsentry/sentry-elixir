@@ -9,6 +9,7 @@ defmodule Sentry.Opentelemetry.SpanProcessorTest do
   alias OpenTelemetry.SemConv.Incubating.DBAttributes, as: DBAttributes
   alias OpenTelemetry.SemConv.ClientAttributes, as: ClientAttributes
   alias OpenTelemetry.SemConv.Incubating.MessagingAttributes, as: MessagingAttributes
+  alias OpenTelemetry.SemConv.Incubating.RPCAttributes, as: RPCAttributes
 
   import ExUnit.CaptureLog
   import Sentry.Test.Assertions
@@ -924,6 +925,54 @@ defmodule Sentry.Opentelemetry.SpanProcessorTest do
 
       for {code, http_code, expected} <- cases do
         assert statuses["#{code}-#{http_code}"] == expected
+      end
+    end
+
+    @tag span_storage: true
+    test "names the gRPC status of failed RPC spans", %{bypass: bypass} do
+      put_test_config(environment_name: "test", traces_sample_rate: 1.0)
+
+      ref = setup_bypass_envelope_collector(bypass)
+
+      cases = [
+        {:error, 0, "unknown_error"},
+        {:error, 1, "cancelled"},
+        {:error, 2, "unknown_error"},
+        {:error, 3, "invalid_argument"},
+        {:error, 4, "deadline_exceeded"},
+        {:error, 5, "not_found"},
+        {:error, 6, "already_exists"},
+        {:error, 7, "permission_denied"},
+        {:error, 8, "resource_exhausted"},
+        {:error, 9, "failed_precondition"},
+        {:error, 10, "aborted"},
+        {:error, 11, "out_of_range"},
+        {:error, 12, "unimplemented"},
+        {:error, 13, "internal_error"},
+        {:error, 14, "unavailable"},
+        {:error, 15, "data_loss"},
+        {:error, 16, "unauthenticated"},
+        {:error, 17, "unknown_error"},
+        {:ok, 5, "ok"},
+        {:unset, 5, nil}
+      ]
+
+      Tracer.with_span "parent" do
+        for {code, grpc_code, _expected} <- cases do
+          Tracer.with_span "#{code}-#{grpc_code}", %{
+            kind: :client,
+            attributes: %{RPCAttributes.rpc_grpc_status_code() => grpc_code}
+          } do
+            if code != :unset, do: Tracer.set_status(OpenTelemetry.status(code))
+          end
+        end
+      end
+
+      [tx] = collect_sentry_transactions(ref, 1)
+      statuses = Map.new(tx["spans"], &{&1["op"], &1["status"]})
+
+      for {code, grpc_code, expected} <- cases do
+        assert statuses["#{code}-#{grpc_code}"] == expected
       end
     end
   end
