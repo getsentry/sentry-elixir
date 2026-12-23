@@ -299,17 +299,27 @@ defmodule Sentry.Telemetry.Scheduler do
 
   # Logs and metrics are copied to Spotlight here instead of when they're captured, so that
   # the copy has the same batch. The client copies the other categories.
-  defp build_envelopes(:log, log_events) do
+  defp build_envelopes(category, items) do
+    # Counted before the callbacks run, as without Spotlight, where these never get here.
+    only_spotlight? = Spotlight.batched_category?(category) and data_category_limited?(category)
+    if only_spotlight?, do: ClientReport.Sender.record_discarded_events(:ratelimit_backoff, items)
+
+    envelopes = build_batch(category, items)
+    Enum.each(envelopes, &Spotlight.send_copy/1)
+    if only_spotlight?, do: [], else: envelopes
+  end
+
+  defp build_batch(:log, log_events) do
     case apply_before_send_log_callbacks(log_events) do
       [] -> []
-      log_events -> [log_events |> Envelope.from_log_events() |> Spotlight.send_copy()]
+      log_events -> [Envelope.from_log_events(log_events)]
     end
   end
 
-  defp build_envelopes(:metric, metrics) do
+  defp build_batch(:metric, metrics) do
     case apply_before_send_metric_callbacks(metrics) do
       [] -> []
-      metrics -> [metrics |> Envelope.from_metric_events() |> Spotlight.send_copy()]
+      metrics -> [Envelope.from_metric_events(metrics)]
     end
   end
 
@@ -518,8 +528,11 @@ defmodule Sentry.Telemetry.Scheduler do
   defp category_rate_limited?(%{on_envelope: cb}, _category) when is_function(cb, 1), do: false
 
   defp category_rate_limited?(_state, category) do
-    not Spotlight.batched_category?(category) and
-      category |> Category.data_category() |> RateLimiter.rate_limited_for_category?()
+    not Spotlight.batched_category?(category) and data_category_limited?(category)
+  end
+
+  defp data_category_limited?(category) do
+    category |> Category.data_category() |> RateLimiter.rate_limited_for_category?()
   end
 
   defp default_weights do

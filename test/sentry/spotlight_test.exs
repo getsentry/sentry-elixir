@@ -43,18 +43,35 @@ defmodule Sentry.SpotlightTest do
     end
   end
 
-  test "gets logs while Sentry limits their rate", context do
-    set_rate_limit("log_item")
-    set_rate_limit("log_item", scope: :scheduler)
-    Sentry.TelemetryProcessor.add(context.telemetry_processor, log_event("limited"))
+  test "gets logs and metrics while Sentry limits their rate", context do
+    put_test_config(
+      before_send_log: fn log -> if log.body != "drop", do: log end,
+      before_send_metric: fn metric -> if metric.name != "drop", do: metric end
+    )
+
+    for category <- ["log_item", "trace_metric"], scope <- [:local, :scheduler] do
+      set_rate_limit(category, scope: scope)
+    end
+
+    for name <- ["keep", "drop"] do
+      Sentry.TelemetryProcessor.add(context.telemetry_processor, log_event(name))
+      Sentry.Metrics.count(name, 1)
+    end
+
     Sentry.TelemetryProcessor.flush(context.telemetry_processor)
 
-    assert_receive {:spotlight, _content_type, body}
-    assert body =~ "limited"
+    for _category <- [:log, :metric] do
+      assert_receive {:spotlight, _content_type, body}
+      assert body =~ "keep"
+      refute body =~ "drop"
+    end
+
     refute_received {:bypass_envelope, _ref, _body}
 
+    # Sentry's rate limit is why it didn't get them, also for those that the callbacks drop.
     discarded = :sys.get_state(context.client_report_sender)
-    assert discarded[{:ratelimit_backoff, "log_item"}] == 1
+    assert discarded[{:ratelimit_backoff, "log_item"}] == 2
+    assert discarded[{:ratelimit_backoff, "trace_metric"}] == 2
   end
 
   test "gets everything without a DSN" do

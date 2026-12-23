@@ -37,7 +37,7 @@ defmodule Sentry.Spotlight do
   @doc """
   Whether Spotlight needs this category to be batched even while Sentry limits its rate.
 
-  The transport checks rate limits again before it sends the batch to Sentry.
+  The scheduler then sends the batch only to Spotlight.
   """
   @spec batched_category?(Category.t()) :: boolean()
   def batched_category?(category), do: category in [:log, :metric] and Config.spotlight() != nil
