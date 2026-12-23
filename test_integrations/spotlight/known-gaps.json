@@ -1,3 +1,4 @@
 {
-  "sampling": "Unsampled errors go to Spotlight, but unsampled transactions are never recorded"
+  "sampling": "Unsampled errors go to Spotlight, but unsampled transactions are never recorded",
+  "no-sample-rate": "Transactions are never recorded without a traces sample rate"
 }

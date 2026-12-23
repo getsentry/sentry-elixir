@@ -34,7 +34,7 @@ jobs:
 
       # Checks the SDK against https://develop.sentry.dev/sdk/foundations/client/integrations/spotlight/
       - name: Check Spotlight
-        uses: getsentry/github-workflows/spotlight@0897f32c6abbafe3f879fd0e0a8b7a6c9a0f23d3 # https://github.com/getsentry/github-workflows/pull/194
+        uses: getsentry/github-workflows/spotlight@e1588c31a2b6c6ae90bf33b14ffacb392aca5879 # https://github.com/getsentry/github-workflows/pull/194
         with:
           command: mix run --no-start test_integrations/spotlight/app.exs
           known-gaps: test_integrations/spotlight/known-gaps.json

@@ -1,5 +1,13 @@
 # Test app for .github/workflows/spotlight.yml
-rate = "TEST_SAMPLE_RATE" |> System.fetch_env!() |> Float.parse() |> elem(0)
+rates =
+  case System.fetch_env("TEST_SAMPLE_RATE") do
+    {:ok, value} ->
+      {rate, ""} = Float.parse(value)
+      [sample_rate: rate, traces_sample_rate: rate]
+
+    :error ->
+      []
+  end
 
 spotlight =
   case System.get_env("TEST_SPOTLIGHT") do
@@ -9,19 +17,15 @@ spotlight =
   end
 
 Application.put_all_env(
-  sentry: [
-    sample_rate: rate,
-    traces_sample_rate: rate,
-    spotlight: spotlight,
-    logs: [level: :info]
-  ],
+  sentry: rates ++ [spotlight: spotlight, logs: [level: :info]],
   opentelemetry: [
+    text_map_propagators: [Sentry.OpenTelemetry.Propagator],
     span_processor: {Sentry.OpenTelemetry.SpanProcessor, []},
     sampler: {Sentry.OpenTelemetry.Sampler, []}
   ]
 )
 
-{:ok, _apps} = Application.ensure_all_started([:opentelemetry, :sentry])
+{:ok, _apps} = Application.ensure_all_started([:inets, :opentelemetry, :sentry])
 
 require Logger
 require OpenTelemetry.Tracer
@@ -33,6 +37,10 @@ for round <- 1..String.to_integer(System.fetch_env!("TEST_ROUNDS")) do
     Sentry.capture_message("test-error #{round}")
     Logger.info("test-log")
     Sentry.Metrics.count("test-metric", 1)
+
+    headers = for {name, value} <- :otel_propagator_text_map.inject([]), do: {~c"#{name}", value}
+    url = String.to_charlist(System.fetch_env!("TEST_REQUEST_URL"))
+    {:ok, _response} = :httpc.request(:get, {url, headers}, [], [])
   end
 end
 
