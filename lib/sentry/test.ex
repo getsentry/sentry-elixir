@@ -52,7 +52,7 @@ defmodule Sentry.Test do
 
   @moduledoc since: "10.2.0"
 
-  @compile {:no_warn_undefined, [Bypass, Plug.Conn]}
+  @compile {:no_warn_undefined, [Bypass, Plug.Conn, :zstd]}
 
   @ownership_server Sentry.Test.OwnershipServer
 
@@ -636,6 +636,13 @@ defmodule Sentry.Test do
 
     Bypass.stub(bypass, "POST", "/api/1/envelope/", fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+      body =
+        case Plug.Conn.get_req_header(conn, "content-encoding") do
+          ["gzip"] -> :zlib.gunzip(body)
+          ["zstd"] -> IO.iodata_to_binary(:zstd.decompress(body))
+          _other -> body
+        end
 
       if matches_type_filter?(body, type_filter) do
         send(test_pid, {:bypass_envelope, ref, body})

@@ -784,6 +784,17 @@ defmodule Sentry.Config do
       The maximum number of attempts to send an event to Sentry.
       """
     ],
+    http_compression: [
+      type: :boolean,
+      default: true,
+      doc: """
+      Whether to compress envelopes before sending them to Sentry. The SDK uses
+      zstd on OTP 28+ and gzip on older OTP versions, and switches to gzip if
+      Sentry rejects zstd (self-hosted Relay before 24.10.0). Set it to `false`
+      to send uncompressed bodies, for example when a test server reads them.
+      *Available since v14.3.0*.
+      """
+    ],
     finch_pool_opts: [
       type: :keyword_list,
       default: [size: 50],
@@ -1229,6 +1240,9 @@ defmodule Sentry.Config do
 
   @spec dedup_events?() :: boolean()
   def dedup_events?, do: fetch!(:dedup_events)
+
+  @spec http_compression?() :: boolean()
+  def http_compression?, do: fetch!(:http_compression)
 
   @spec send_client_reports?() :: boolean()
   def send_client_reports?, do: fetch!(:send_client_reports)

@@ -9,6 +9,8 @@ if config_env() == :test do
     finch_request_opts: [receive_timeout: 50],
     send_result: :sync,
     send_max_attempts: 1,
+    # Bypass handlers in the tests read raw request bodies.
+    http_compression: false,
     dedup_events: false,
     test_mode: true,
     traces_sample_rate: 1.0
