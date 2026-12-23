@@ -75,6 +75,7 @@ defmodule Sentry.Application do
         maybe_http_client_spec ++
         maybe_span_storage ++
         maybe_runtime_metrics_poller ++
+        [Sentry.Spotlight] ++
         telemetry_processor ++
         maybe_rate_limiter() ++
         [Sentry.Transport.SenderPool]

@@ -636,7 +636,13 @@ defmodule Sentry do
   @spec flush(keyword()) :: :ok
   def flush(opts \\ []) do
     timeout = Keyword.get(opts, :timeout, 5000)
+    deadline = System.monotonic_time(:millisecond) + timeout
 
+    flush_telemetry_processor(timeout)
+    flush_spotlight(max(deadline - System.monotonic_time(:millisecond), 0))
+  end
+
+  defp flush_telemetry_processor(timeout) do
     try do
       TelemetryProcessor.flush(TelemetryProcessor.default_name(), timeout)
     catch
@@ -648,5 +654,12 @@ defmodule Sentry do
         LoggerUtils.warning("Sentry.flush/1 failed unexpectedly: #{inspect(reason)}")
         :ok
     end
+  end
+
+  # Spotlight logs its own failures, so a timeout here needs no warning.
+  defp flush_spotlight(timeout) do
+    Sentry.Spotlight.flush(timeout)
+  catch
+    :exit, _reason -> :ok
   end
 end

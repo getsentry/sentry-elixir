@@ -467,6 +467,32 @@ defmodule Sentry.ConfigTest do
     end
   end
 
+  describe ":spotlight" do
+    @default_url "http://localhost:8969/stream"
+    @env_url "http://localhost:1234/stream/a/b"
+
+    for {option, env, expected} <- [
+          {nil, "", nil},
+          {nil, "true", @default_url},
+          {nil, " YES ", @default_url},
+          {nil, "off", nil},
+          {nil, @env_url, @env_url},
+          {nil, "not a url", nil},
+          {true, "", @default_url},
+          {true, "false", @default_url},
+          {true, @env_url, @env_url},
+          {false, @env_url, nil},
+          {"https://option.test/stream", @env_url, "https://option.test/stream"}
+        ] do
+      @tag :capture_log
+      test "is #{inspect(expected)} for #{inspect(option)} and SENTRY_SPOTLIGHT=#{inspect(env)}" do
+        with_system_env("SENTRY_SPOTLIGHT", unquote(env), fn ->
+          assert Config.validate!(spotlight: unquote(option))[:spotlight] == unquote(expected)
+        end)
+      end
+    end
+  end
+
   describe ":client_report_sender" do
     test "defaults to the globally-supervised sender" do
       config = Config.validate!([])

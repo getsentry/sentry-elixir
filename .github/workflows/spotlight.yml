@@ -1,0 +1,40 @@
+name: Spotlight
+
+on:
+  push:
+    branches:
+      - master
+      - release/**
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  spotlight:
+    name: Spotlight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Setup Elixir and Erlang
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: "1.18"
+          otp-version: "27.2"
+
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+
+      - name: Compile
+        run: mix compile
+
+      # Checks the SDK against https://develop.sentry.dev/sdk/foundations/client/integrations/spotlight/
+      - name: Check Spotlight
+        uses: getsentry/github-workflows/spotlight@0897f32c6abbafe3f879fd0e0a8b7a6c9a0f23d3 # https://github.com/getsentry/github-workflows/pull/194
+        with:
+          command: mix run --no-start test_integrations/spotlight/app.exs
+          known-gaps: test_integrations/spotlight/known-gaps.json
