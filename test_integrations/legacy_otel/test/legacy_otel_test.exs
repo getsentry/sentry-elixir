@@ -13,7 +13,7 @@ defmodule LegacyOtelTest do
       assert length(errors) > 0
       error_deps = Enum.map(errors, fn {dep, _reason} -> dep end)
 
-      expected_deps = [:opentelemetry, :opentelemetry_api, :opentelemetry_exporter, :opentelemetry_semantic_conventions]
+      expected_deps = [:opentelemetry, :opentelemetry_api, :opentelemetry_semantic_conventions]
       assert Enum.any?(expected_deps, fn dep -> dep in error_deps end)
     end
 
@@ -76,7 +76,6 @@ defmodule LegacyOtelTest do
       assert log_output =~ "Tracing will be disabled"
       assert log_output =~ "opentelemetry (>= 1.5.0)"
       assert log_output =~ "opentelemetry_api (>= 1.4.0)"
-      assert log_output =~ "opentelemetry_exporter (>= 1.0.0)"
       assert log_output =~ "opentelemetry_semantic_conventions (>= 1.27.0)"
     end
 
