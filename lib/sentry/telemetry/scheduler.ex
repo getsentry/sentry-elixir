@@ -37,16 +37,14 @@ defmodule Sentry.Telemetry.Scheduler do
 
   alias Sentry.{
     Callback,
-    CheckIn,
     ClientError,
     ClientReport,
     Config,
     Envelope,
-    Event,
     LogEvent,
     LoggerUtils,
     Metric,
-    Transaction,
+    Spotlight,
     Transport
   }
 
@@ -278,93 +276,50 @@ defmodule Sentry.Telemetry.Scheduler do
     end
   end
 
-  defp send_items(state, :error, [%Event{} = event]) do
-    process_and_send_event(state, event, &send_envelope/2)
+  defp send_items(state, category, items) do
+    category |> build_envelopes(items) |> Enum.reduce(state, &send_envelope(&2, &1))
   end
 
-  defp send_items(state, :check_in, [%CheckIn{} = check_in]) do
-    process_and_send_check_in(state, check_in, &send_envelope/2)
-  end
-
-  defp send_items(state, :transaction, [%Transaction{} = transaction]) do
-    process_and_send_transaction(state, transaction, &send_envelope/2)
-  end
-
-  defp send_items(state, :log, log_events) do
-    process_and_send_logs(state, log_events, &send_envelope/2)
-  end
-
-  defp send_items(state, :metric, metrics) do
-    process_and_send_metrics(state, metrics, &send_envelope/2)
-  end
-
+  # Builds all envelopes before it sends any, because retries for one would delay the
+  # copies of the others that go to Spotlight.
   defp flush_all_buffers(%Scheduler{} = state) do
-    for {category, buffer} <- state.buffers do
-      items = Buffer.drain(buffer)
-
-      if items != [] do
-        case category do
-          :error ->
-            Enum.each(items, fn event ->
-              process_and_send_event(state, event, &send_envelope_direct/2)
-            end)
-
-          :check_in ->
-            Enum.each(items, fn check_in ->
-              process_and_send_check_in(state, check_in, &send_envelope_direct/2)
-            end)
-
-          :transaction ->
-            Enum.each(items, fn transaction ->
-              process_and_send_transaction(state, transaction, &send_envelope_direct/2)
-            end)
-
-          :log ->
-            process_and_send_logs(state, items, &send_envelope_direct/2)
-
-          :metric ->
-            process_and_send_metrics(state, items, &send_envelope_direct/2)
-        end
-      end
-    end
+    state.buffers
+    |> Enum.flat_map(fn {category, buffer} -> build_envelopes(category, Buffer.drain(buffer)) end)
+    |> Enum.each(&send_envelope_direct(state, &1))
 
     state
   end
 
-  defp process_and_send_event(state, %Event{} = event, send_fn) do
-    envelope = Envelope.from_event(event)
-    send_fn.(state, envelope)
+  defp build_envelopes(_category, []), do: []
+  defp build_envelopes(:error, events), do: Enum.map(events, &Envelope.from_event/1)
+  defp build_envelopes(:check_in, check_ins), do: Enum.map(check_ins, &Envelope.from_check_in/1)
+
+  defp build_envelopes(:transaction, transactions),
+    do: Enum.map(transactions, &Envelope.from_transaction/1)
+
+  # Logs and metrics are copied to Spotlight here instead of when they're captured, so that
+  # the copy has the same batch. The client copies the other categories.
+  defp build_envelopes(category, items) do
+    # Counted before the callbacks run, as without Spotlight, where these never get here.
+    only_spotlight? = Spotlight.batched_category?(category) and data_category_limited?(category)
+    if only_spotlight?, do: ClientReport.Sender.record_discarded_events(:ratelimit_backoff, items)
+
+    envelopes = build_batch(category, items)
+    Enum.each(envelopes, &Spotlight.send_copy/1)
+    if only_spotlight?, do: [], else: envelopes
   end
 
-  defp process_and_send_check_in(state, %CheckIn{} = check_in, send_fn) do
-    envelope = Envelope.from_check_in(check_in)
-    send_fn.(state, envelope)
-  end
-
-  defp process_and_send_transaction(state, %Transaction{} = transaction, send_fn) do
-    envelope = Envelope.from_transaction(transaction)
-    send_fn.(state, envelope)
-  end
-
-  defp process_and_send_logs(state, log_events, send_fn) do
-    processed_logs = apply_before_send_log_callbacks(log_events)
-
-    if processed_logs != [] do
-      envelope = Envelope.from_log_events(processed_logs)
-      send_fn.(state, envelope)
-    else
-      state
+  defp build_batch(:log, log_events) do
+    case apply_before_send_log_callbacks(log_events) do
+      [] -> []
+      log_events -> [Envelope.from_log_events(log_events)]
     end
   end
 
-  defp process_and_send_metrics(state, metrics, send_fn) do
-    processed_metrics = apply_before_send_metric_callbacks(metrics)
-
-    if processed_metrics != [] do
-      envelope = Envelope.from_metric_events(processed_metrics)
-      send_fn.(state, envelope)
-    else
-      state
+  defp build_batch(:metric, metrics) do
+    case apply_before_send_metric_callbacks(metrics) do
+      [] -> []
+      metrics -> [Envelope.from_metric_events(metrics)]
     end
   end
 
@@ -573,9 +528,11 @@ defmodule Sentry.Telemetry.Scheduler do
   defp category_rate_limited?(%{on_envelope: cb}, _category) when is_function(cb, 1), do: false
 
   defp category_rate_limited?(_state, category) do
-    category
-    |> Category.data_category()
-    |> RateLimiter.rate_limited_for_category?()
+    not Spotlight.batched_category?(category) and data_category_limited?(category)
+  end
+
+  defp data_category_limited?(category) do
+    category |> Category.data_category() |> RateLimiter.rate_limited_for_category?()
   end
 
   defp default_weights do

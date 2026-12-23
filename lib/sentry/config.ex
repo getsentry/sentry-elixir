@@ -305,6 +305,18 @@ defmodule Sentry.Config do
       If the `SENTRY_DSN` environment variable is set, it will be used as the default value.
       """
     ],
+    spotlight: [
+      type: {:or, [:boolean, :string, nil]},
+      default: nil,
+      type_doc: "`t:boolean/0`, `t:String.t/0`, or `nil`",
+      doc: """
+      Also sends everything to a local server during development, such as
+      [`sentry local`](https://cli.sentry.dev/commands/local/). Use `true` for the default
+      URL, `http://localhost:8969/stream`, or set a URL. This works without a `:dsn`.
+      If the `SENTRY_SPOTLIGHT` environment variable is set, it will be used as the default
+      value, and `true` uses its URL. *Available since v14.3.0*.
+      """
+    ],
     environment_name: [
       type: {:or, [:string, :atom]},
       type_doc: "`t:String.t/0` or `t:atom/0`",
@@ -1069,6 +1081,7 @@ defmodule Sentry.Config do
         |> validate_test_mode_env()
         |> normalize_included_environments()
         |> normalize_environment()
+        |> resolve_spotlight()
         |> handle_deprecated_before_send()
         |> warn_deprecated_hackney_options(config)
         |> warn_traces_sample_rate_without_dependencies()
@@ -1127,6 +1140,12 @@ defmodule Sentry.Config do
 
   @spec dsn() :: nil | Sentry.DSN.t()
   def dsn, do: get(:dsn)
+
+  @doc """
+  Returns the URL to send copies of envelopes to, or `nil` if Spotlight is off.
+  """
+  @spec spotlight() :: nil | String.t()
+  def spotlight, do: get(:spotlight)
 
   # TODO: remove me on v11.0.0, :included_environments has been deprecated
   # in v10.0.0.
@@ -1305,7 +1324,7 @@ defmodule Sentry.Config do
 
   # Composes the user-provided callback (under `key`) with an internal callback
   # (under `internal_<key>`). In production/development the user-provided
-  # callback is dropped when there is no DSN, so callbacks never run for events
+  # callback is dropped when there is no DSN and no Spotlight, so callbacks never run for events
   # that won't be sent. In test mode the user-provided callback is always
   # honored — tests routinely use `dsn: nil` to assert callback behavior in
   # isolation, and dropping there would break those contracts.
@@ -1322,7 +1341,7 @@ defmodule Sentry.Config do
   end
 
   defp user_callbacks_enabled? do
-    not is_nil(dsn()) or test_mode?()
+    not is_nil(dsn()) or not is_nil(spotlight()) or test_mode?()
   end
 
   defp internal_callback_key(:before_send), do: :_internal_before_send
@@ -1378,6 +1397,57 @@ defmodule Sentry.Config do
 
     opts
   end
+
+  @default_spotlight_url "http://localhost:8969/stream"
+
+  # Turns :spotlight into the URL to use, or nil if Spotlight is off.
+  defp resolve_spotlight(config) do
+    env = parse_spotlight(System.get_env("SENTRY_SPOTLIGHT"))
+
+    url =
+      case {parse_spotlight(config[:spotlight]), env} do
+        {url, _env} when is_binary(url) -> url
+        {true, url} when is_binary(url) -> url
+        {true, _env} -> @default_spotlight_url
+        {false, _env} -> nil
+        {nil, url} when is_binary(url) -> url
+        {nil, true} -> @default_spotlight_url
+        {nil, _env} -> nil
+      end
+
+    Keyword.put(config, :spotlight, url)
+  end
+
+  defp parse_spotlight(value) when is_binary(value) do
+    value = String.trim(value)
+    downcased = String.downcase(value)
+
+    cond do
+      value == "" ->
+        nil
+
+      downcased in ~w(true t y yes on 1) ->
+        true
+
+      downcased in ~w(false f n no off 0) ->
+        false
+
+      match?(
+        %URI{scheme: scheme, host: host} when scheme != nil and host not in [nil, ""],
+        URI.parse(value)
+      ) ->
+        value
+
+      true ->
+        Sentry.LoggerUtils.warning(
+          "Ignoring the Spotlight setting #{inspect(value)}, which has to be true, false, or a URL"
+        )
+
+        nil
+    end
+  end
+
+  defp parse_spotlight(value), do: value
 
   # TODO: remove me on v11.0.0, :included_environments has been deprecated
   # in v10.0.0.

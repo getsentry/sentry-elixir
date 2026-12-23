@@ -17,6 +17,7 @@ defmodule Sentry.Client do
     Interfaces,
     LoggerUtils,
     Options,
+    Spotlight,
     TelemetryProcessor,
     Transaction,
     Transport
@@ -25,6 +26,8 @@ defmodule Sentry.Client do
   @spec send_check_in(CheckIn.t(), keyword()) ::
           {:ok, check_in_id :: String.t()} | :ignored | {:error, ClientError.t()}
   def send_check_in(%CheckIn{} = check_in, opts) when is_list(opts) do
+    envelope = check_in |> Envelope.from_check_in() |> Spotlight.send_copy()
+
     cond do
       is_nil(Config.dsn()) ->
         :ignored
@@ -49,9 +52,7 @@ defmodule Sentry.Client do
             Application.get_env(:sentry, :request_retries, Transport.default_retries())
           end)
 
-        check_in
-        |> Envelope.from_check_in()
-        |> Transport.encode_and_post_envelope(client, request_retries)
+        Transport.encode_and_post_envelope(envelope, client, request_retries)
     end
   end
 
@@ -80,9 +81,11 @@ defmodule Sentry.Client do
 
     result =
       with {:ok, %Event{} = event} <- maybe_call_before_send(event, before_send),
-           :ok <- ensure_dsn_configured(),
-           :ok <- sample_event(sample_rate),
-           :ok <- maybe_dedupe(event) do
+           :ok <- ensure_destination_configured(),
+           :ok <- sample_event(event, sample_rate),
+           :ok <- maybe_dedupe(event),
+           _envelope = event |> Envelope.from_event() |> Spotlight.send_copy(),
+           :ok <- ensure_dsn_configured() do
         send_result = encode_and_send(event, result_type, client, request_retries)
         _ignored = maybe_call_after_send(event, send_result, after_send_event)
         send_result
@@ -142,6 +145,7 @@ defmodule Sentry.Client do
       end)
 
     with {:ok, %Transaction{} = transaction} <- maybe_call_before_send(transaction, before_send),
+         _envelope = transaction |> Envelope.from_transaction() |> Spotlight.send_copy(),
          :ok <- ensure_dsn_configured() do
       send_result = encode_and_send(transaction, result_type, client, request_retries)
       _ignored = maybe_call_after_send(transaction, send_result, after_send_event)
@@ -159,12 +163,18 @@ defmodule Sentry.Client do
     if Config.dsn(), do: :ok, else: :ignored
   end
 
-  defp sample_event(sample_rate) do
-    cond do
-      sample_rate == 1 -> :ok
-      sample_rate == 0 -> :unsampled
-      :rand.uniform() < sample_rate -> :ok
-      true -> :unsampled
+  # Without a DSN, events still go to Spotlight if it's on.
+  defp ensure_destination_configured do
+    if Config.dsn() || Config.spotlight(), do: :ok, else: :ignored
+  end
+
+  defp sample_event(event, sample_rate) do
+    if sample_rate == 1 or (sample_rate != 0 and :rand.uniform() < sample_rate) do
+      :ok
+    else
+      # Spotlight gets every event, whatever the sample rate is.
+      _envelope = event |> Envelope.from_event() |> Spotlight.send_copy()
+      :unsampled
     end
   end
 
