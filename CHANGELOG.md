@@ -1,3 +1,55 @@
+## 14.3.0
+
+This release restores Bandit crash reporting for apps that manually register `Sentry.LoggerHandler` and use the default `:capture_excluded_domains` setting. The handler now excludes only the `:cowboy` domain by default, so Bandit request crashes can reach Sentry again.
+
+**If your Bandit app also uses `Sentry.PlugCapture`, the same crash can be reported twice via logger handler**. Remove `Sentry.PlugCapture` from your Bandit endpoint or router and keep `Sentry.PlugContext` for request metadata. **Cowboy apps should keep `Sentry.PlugCapture`**.
+
+### Bug Fixes 🐛
+
+- (logger) Stop excluding the `:bandit` domain in `Sentry.LoggerHandler` by default by @dinokovac-river in [#1321](https://github.com/getsentry/sentry-elixir/pull/1321)
+- (logs) Keep `%{key}` placeholders that have no matching parameter by @pcbeingused33 in [#1291](https://github.com/getsentry/sentry-elixir/pull/1291)
+- (quantum) Send 5-field crontab expressions in monitor schedules by @pcbeingused33 in [#1290](https://github.com/getsentry/sentry-elixir/pull/1290)
+- (scrubbing) Apply the default sensitive denylist to headers by substring by @rubas in [#1288](https://github.com/getsentry/sentry-elixir/pull/1288)
+- (tracing) Parse W3C baggage whitespace and properties in `org_id` and sampling values by @pcbeingused33 in [#1316](https://github.com/getsentry/sentry-elixir/pull/1316)
+
+### Documentation 📚
+
+- Fix stale docs, comments, error messages, and typespecs by @whatyouhide in [#1324](https://github.com/getsentry/sentry-elixir/pull/1324)
+
+### Other Changes 🔧
+
+#### User-facing changes
+
+- SDK diagnostics for unnamed Quantum jobs and errors in the LiveView `on_mount` hook no longer include the `event_source: :logger` metadata by @whatyouhide in [#1299](https://github.com/getsentry/sentry-elixir/pull/1299)
+
+#### Internal cleanups
+
+##### Config
+
+- Remove dead logger handler and redundant client in `config/config.exs` by @whatyouhide in [#1313](https://github.com/getsentry/sentry-elixir/pull/1313)
+- Remove unused `__validate_struct__/3` by @whatyouhide in [#1312](https://github.com/getsentry/sentry-elixir/pull/1312)
+- Remove unused `__validate_path__/1` by @whatyouhide in [#1302](https://github.com/getsentry/sentry-elixir/pull/1302)
+
+##### Other components
+
+- (client) Remove unreachable `:async` clause in `encode_and_send/4` by @whatyouhide in [#1300](https://github.com/getsentry/sentry-elixir/pull/1300)
+- (client-report) Drop unused default for enforced `:discarded_events` key by @whatyouhide in [#1304](https://github.com/getsentry/sentry-elixir/pull/1304)
+- (context) Remove redundant `Enum.to_list/1` calls by @whatyouhide in [#1294](https://github.com/getsentry/sentry-elixir/pull/1294)
+- (cron) Remove unreachable `schedule_opts/1` clauses by @whatyouhide in [#1297](https://github.com/getsentry/sentry-elixir/pull/1297)
+- (deps) Remove unused `CAStore` entry from the Phoenix test lockfile by @rubas with @codex in [#1310](https://github.com/getsentry/sentry-elixir/pull/1310)
+- (logger) Simplify `LoggerHandler` config casting and `RateLimiter` tick state by @whatyouhide in [#1319](https://github.com/getsentry/sentry-elixir/pull/1319)
+- (logs) Simplify logger metadata extraction and OpenTelemetry dependency version checks by @whatyouhide in [#1315](https://github.com/getsentry/sentry-elixir/pull/1315)
+- (mix) Remove redundant `loadconfig` in `sentry.send_test_event` by @whatyouhide in [#1295](https://github.com/getsentry/sentry-elixir/pull/1295)
+- (scrubber) Collapse redundant struct clauses in `scrub/1` by @whatyouhide in [#1301](https://github.com/getsentry/sentry-elixir/pull/1301)
+- (telemetry-processor) Remove duplicate `is_atom(processor)` clauses in `add/2` by @whatyouhide in [#1311](https://github.com/getsentry/sentry-elixir/pull/1311)
+- (test) Remove unused functions in `Sentry.Test.Scope.Registry` by @whatyouhide in [#1303](https://github.com/getsentry/sentry-elixir/pull/1303)
+- (tracing) Remove small no-ops in `Sampler`, `SpanRecord`, and `LiveViewContext` by @whatyouhide in [#1308](https://github.com/getsentry/sentry-elixir/pull/1308)
+- (transport) Remove write-only transaction counter and dead options in `SenderPool` and `Sender` by @whatyouhide in [#1306](https://github.com/getsentry/sentry-elixir/pull/1306)
+- Remove unreachable `compile_patterns(nil)` and redundant `nil` clause by @whatyouhide in [#1314](https://github.com/getsentry/sentry-elixir/pull/1314)
+- Remove unused `SENTRY_INTEGRATION` test paths in `mix.exs` by @whatyouhide in [#1307](https://github.com/getsentry/sentry-elixir/pull/1307)
+- Remove unused `all_config/0` and `SpanStorage.remove_child_span/3` by @whatyouhide in [#1305](https://github.com/getsentry/sentry-elixir/pull/1305)
+- Remove leftover optional dependency guards for `NimbleOwnership` by @whatyouhide in [#1298](https://github.com/getsentry/sentry-elixir/pull/1298)
+
 ## 14.2.0
 
 ### New Features ✨
