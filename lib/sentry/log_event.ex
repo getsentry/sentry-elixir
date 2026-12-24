@@ -284,7 +284,16 @@ defmodule Sentry.LogEvent do
     {trace_id, span_id}
   end
 
-  defp extract_trace_context(_log_event), do: {nil, nil}
+  # Logger handlers run in the process that logs, so the active span is the one
+  # around the log call. The otel_trace_id and otel_span_id that OpenTelemetry
+  # puts in the metadata are no substitute: they stay there after the last span ends.
+  if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
+    defp extract_trace_context(_log_event) do
+      Sentry.OpenTelemetry.TraceContext.current() || {nil, nil}
+    end
+  else
+    defp extract_trace_context(_log_event), do: {nil, nil}
+  end
 
   defp build_attributes(%__MODULE__{} = log_event) do
     # Start with user-provided attributes, converting non-primitive values to strings
