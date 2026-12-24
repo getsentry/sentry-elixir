@@ -9,6 +9,7 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     require OpenTelemetry.SemConv.Incubating.HTTPAttributes, as: HTTPAttributes
     alias OpenTelemetry.SemConv.Incubating.URLAttributes, as: URLAttributes
     require OpenTelemetry.SemConv.Incubating.MessagingAttributes, as: MessagingAttributes
+    require OpenTelemetry.SemConv.Incubating.RPCAttributes, as: RPCAttributes
 
     alias Sentry.{ClientError, ClientReport, Config, LoggerUtils}
 
@@ -458,17 +459,49 @@ if Sentry.OpenTelemetry.VersionChecker.tracing_compatible?() do
     end
 
     # Explicit success takes precedence over inferred HTTP errors. An explicit
-    # error may use a more specific HTTP error status, but cannot become "ok".
+    # error may use a more specific HTTP or gRPC error status, but cannot become "ok".
     defp span_status(%{status: otel_status(code: :ok)}), do: "ok"
 
     defp span_status(span_record) do
       http_status = http_span_status(span_record.attributes)
 
       case span_record.status do
-        otel_status(code: :error) when http_status in [nil, "ok"] -> "unknown_error"
-        _ -> http_status
+        otel_status(code: :error) when http_status in [nil, "ok"] ->
+          grpc_error_status(span_record.attributes)
+
+        _ ->
+          http_status
       end
     end
+
+    # Sentry's span statuses are the gRPC status codes:
+    # https://develop.sentry.dev/sdk/telemetry/traces/opentelemetry/#span-status
+    @grpc_error_statuses %{
+      1 => "cancelled",
+      2 => "unknown_error",
+      3 => "invalid_argument",
+      4 => "deadline_exceeded",
+      5 => "not_found",
+      6 => "already_exists",
+      7 => "permission_denied",
+      8 => "resource_exhausted",
+      9 => "failed_precondition",
+      10 => "aborted",
+      11 => "out_of_range",
+      12 => "unimplemented",
+      13 => "internal_error",
+      14 => "unavailable",
+      15 => "data_loss",
+      16 => "unauthenticated"
+    }
+
+    defp grpc_error_status(%{
+           unquote(to_string(RPCAttributes.rpc_grpc_status_code())) => grpc_status_code
+         }) do
+      Map.get(@grpc_error_statuses, grpc_status_code, "unknown_error")
+    end
+
+    defp grpc_error_status(_attributes), do: "unknown_error"
 
     defp http_span_status(%{
            unquote(to_string(HTTPAttributes.http_response_status_code())) =>
