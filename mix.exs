@@ -160,7 +160,6 @@ defmodule Sentry.Mixfile do
       # libs that are too old for Sentry tracing feature.
       {:opentelemetry, ">= 0.0.0", optional: true},
       {:opentelemetry_api, ">= 0.0.0", optional: true},
-      {:opentelemetry_exporter, ">= 0.0.0", optional: true},
       {:opentelemetry_semantic_conventions, ">= 0.0.0", optional: true},
       {:opentelemetry_logger_metadata, "~> 0.2.0", only: :test}
     ] ++ logger_backends_dep()

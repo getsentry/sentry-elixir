@@ -4,7 +4,6 @@ defmodule Sentry.OpenTelemetry.VersionChecker do
   @minimum_versions %{
     opentelemetry: "1.5.0",
     opentelemetry_api: "1.4.0",
-    opentelemetry_exporter: "1.0.0",
     opentelemetry_semantic_conventions: "1.27.0"
   }
 
