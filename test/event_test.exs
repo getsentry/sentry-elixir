@@ -112,6 +112,18 @@ defmodule Sentry.EventTest do
       assert String.starts_with?(arg0, "%Sentry.EventTest.SampleStruct{")
     end
 
+    test "does not print a hidden field of a nested struct" do
+      put_test_config(enable_source_code_context: false)
+
+      event =
+        event_with_stacktrace_args([
+          %{credential: %Sentry.Credential{name: "billing", value: "fake-secret"}}
+        ])
+
+      assert vars_for_failing_frame(event) ==
+               %{"arg0" => ~s|%{credential: #Sentry.Credential<name: "billing", ...>}|}
+    end
+
     test "respects a higher :max_stacktrace_arg_length than the old 513 default" do
       put_test_config(enable_source_code_context: false, max_stacktrace_arg_length: 5_000)
 
