@@ -420,6 +420,44 @@ defmodule Sentry.LoggerHandler.LogsTest do
     end
   end
 
+  describe "OpenTelemetry integration" do
+    test "links a log to the active span" do
+      span_ctx =
+        Tracer.with_span "test_span" do
+          Logger.info("Log inside OTel span")
+          Tracer.current_span_ctx()
+        end
+
+      log = assert_sentry_log(:info, "Log inside OTel span")
+      assert log.trace_id == :otel_span.hex_trace_id(span_ctx)
+      assert log.span_id == :otel_span.hex_span_id(span_ctx)
+    end
+
+    test "does not link a log to a span that has ended" do
+      span_ctx = Tracer.with_span("test_span", do: Tracer.current_span_ctx())
+
+      Logger.info("Log after OTel span")
+
+      log = assert_sentry_log(:info, "Log after OTel span")
+      assert log.trace_id =~ ~r/^[0-9a-f]{32}$/
+      assert log.trace_id != :otel_span.hex_trace_id(span_ctx)
+      assert log.span_id == nil
+    end
+
+    test "prefers trace_id and span_id from the logger metadata over the active span" do
+      trace_id = String.duplicate("a", 32)
+      span_id = String.duplicate("b", 16)
+
+      Tracer.with_span "test_span" do
+        Logger.info("Log with its own trace", trace_id: trace_id, span_id: span_id)
+      end
+
+      log = assert_sentry_log(:info, "Log with its own trace")
+      assert log.trace_id == trace_id
+      assert log.span_id == span_id
+    end
+  end
+
   describe "OpenTelemetry integration with opentelemetry_logger_metadata" do
     setup do
       :ok = OpentelemetryLoggerMetadata.setup()
