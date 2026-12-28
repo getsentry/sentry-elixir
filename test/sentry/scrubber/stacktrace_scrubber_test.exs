@@ -28,6 +28,17 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
       assert scrubbed_map == %{"password" => "[Filtered]", "ok" => "fine"}
     end
 
+    test "scrubs a list arg" do
+      args = [[%{"password" => "secret", "name" => "Alice"}]]
+
+      assert StacktraceScrubber.scrub_args(args) ==
+               [[%{"password" => "[Filtered]", "name" => "Alice"}]]
+    end
+
+    test "redacts a credit-card-like string arg" do
+      assert StacktraceScrubber.scrub_args(["4242424242424242"]) == ["[Filtered]"]
+    end
+
     test "scrubs a non-Plug.Conn struct's fields but keeps its type" do
       args = [%Card{card_number: "4242424242424242", name: "Alice", secret: "top-secret"}]
 
