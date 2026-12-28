@@ -21,7 +21,6 @@ defmodule Sentry.OpenTelemetry.VersionCheckerTest do
             assert dep in [
                      :opentelemetry,
                      :opentelemetry_api,
-                     :opentelemetry_exporter,
                      :opentelemetry_semantic_conventions
                    ]
 
