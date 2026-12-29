@@ -649,7 +649,7 @@ defmodule Sentry.Scrubber do
     end
   end
 
-  def scrub([head | tail], opts), do: [scrub(head, opts) | scrub(tail, opts)]
+  def scrub([head | tail], opts) when is_list(opts), do: [scrub(head, opts) | scrub(tail, opts)]
 
   def scrub(value, opts) when is_binary(value) and is_list(opts),
     do: if(value =~ credit_card_regex(), do: @scrubbed_value, else: value)
