@@ -96,7 +96,7 @@ defmodule Sentry.Integrations.Quantum.Cron do
         nil
 
       cron_expr ->
-        value = cron_expr |> drop_zero_second(job.schedule) |> drop_any_year()
+        value = cron_expr |> drop_any_year() |> drop_zero_second(job.schedule)
         [type: :crontab, value: value]
     end
   end
@@ -104,6 +104,16 @@ defmodule Sentry.Integrations.Quantum.Cron do
   # Extended expressions start with a seconds field. A zero seconds field can be dropped
   # without changing the schedule.
   defp drop_zero_second("0 " <> rest, %{extended: true, second: [0]}), do: rest
+
+  defp drop_zero_second(cron_expr, %{extended: true}) do
+    LoggerUtils.warning("""
+    Sentry only accepts 5-field crontab schedules, but Quantum job schedule \
+    #{inspect(cron_expr)} has a non-zero seconds field.\
+    """)
+
+    cron_expr
+  end
+
   defp drop_zero_second(cron_expr, _schedule), do: cron_expr
 
   # Composed expressions end with a year field, but Sentry only accepts 5-field crontabs.
