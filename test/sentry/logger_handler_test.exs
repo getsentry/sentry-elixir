@@ -453,6 +453,32 @@ defmodule Sentry.LoggerHandlerTest do
       assert Enum.find(stacktrace.frames, &(&1.function == "GenServer.call/3"))
     end
 
+    test "GenServer.call arguments are scrubbed",
+         %{sender_ref: ref, test_genserver: test_genserver} do
+      run_and_catch_exit(test_genserver, fn ->
+        GenServer.call(:not_running, %{password: "hunter2"})
+      end)
+
+      assert_receive {^ref, event}
+
+      assert %Sentry.Event{
+               fingerprint: ["noproc", "genserver_call", ~s|%{password: "[Filtered]"}|],
+               extra: %{
+                 crash_reason:
+                   ~s|{:noproc, {GenServer, :call, [:not_running, %{password: "[Filtered]"}, 5000]}}|
+               },
+               message: %{
+                 formatted: """
+                 exited in: GenServer.call(:not_running, %{password: "[Filtered]"}, 5000)
+                     ** (EXIT) no process: the process is not alive or there's no process currently \
+                 associated with the given name, possibly because its application isn't started\
+                 """
+               }
+             } = event
+
+      refute inspect(event, limit: :infinity, printable_limit: :infinity) =~ "hunter2"
+    end
+
     test "a timeout while calling another GenServer is reported nicely",
          %{sender_ref: ref, test_genserver: test_genserver} do
       {:ok, agent} = Agent.start_link(fn -> nil end)

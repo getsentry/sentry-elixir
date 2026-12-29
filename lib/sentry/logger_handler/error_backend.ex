@@ -156,6 +156,8 @@ defmodule Sentry.LoggerHandler.ErrorBackend do
          config
        )
        when is_list(stacktrace) do
+    reason = scrub_crash_reason(reason)
+
     sentry_opts =
       sentry_opts
       |> Keyword.put(:stacktrace, stacktrace)
@@ -427,4 +429,11 @@ defmodule Sentry.LoggerHandler.ErrorBackend do
       sentry_opts
     end
   end
+
+  defp scrub_crash_reason({exit_reason, {GenServer, :call, [server, request, timeout]}}) do
+    {exit_reason,
+     {GenServer, :call, [server, Sentry.Scrubber.scrub(request, keep_structs: true), timeout]}}
+  end
+
+  defp scrub_crash_reason(reason), do: reason
 end
