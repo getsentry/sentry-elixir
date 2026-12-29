@@ -220,7 +220,7 @@ defmodule Sentry.Scrubber do
   @typedoc """
   Options accepted by the scrubbing functions in this module.
   """
-  @type option :: {:keys, [String.t()]} | {:keep_structs, boolean()}
+  @type option :: {:keys, [String.t()]}
 
   @typedoc """
   A per-field scrubber identifying how to redact a particular `%Plug.Conn{}`
@@ -615,9 +615,9 @@ defmodule Sentry.Scrubber do
       Sentry.Scrubber.scrub(conn, assigns: :clear, query_params: :params)
   """
   @doc since: "13.1.0"
-  @spec scrub(map(), [option()]) :: map()
-  @spec scrub(list(), [option()]) :: list()
-  @spec scrub(term(), [option()]) :: term()
+  @spec scrub(map(), [option() | {:keep_structs, boolean()}]) :: map()
+  @spec scrub(list(), [option() | {:keep_structs, boolean()}]) :: list()
+  @spec scrub(term(), [option() | {:keep_structs, boolean()}]) :: term()
   @spec scrub(Plug.Conn.t(), keyword()) :: Plug.Conn.t()
   @spec scrub(Plug.Conn.t(), :body | :headers | :cookies | :url) :: term()
 
