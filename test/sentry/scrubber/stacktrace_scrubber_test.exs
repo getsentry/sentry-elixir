@@ -44,7 +44,7 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
     end
 
     test "keeps the type of a struct inside a map" do
-      credential = %Sentry.Credential{name: "billing", value: "fake-secret"}
+      credential = %Sentry.Credential{name: "billing", value: "FAKE-1234-ABCD"}
 
       assert StacktraceScrubber.scrub_args([%{credential: credential}]) == [
                %{credential: credential}
@@ -53,7 +53,7 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
 
     test "keeps the type of a struct inside another struct" do
       credential = %Sentry.Credential{
-        name: %Sentry.Credential{name: "billing", value: "fake-secret"}
+        name: %Sentry.Credential{name: "billing", value: "FAKE-1234-ABCD"}
       }
 
       assert StacktraceScrubber.scrub_args([credential]) == [credential]

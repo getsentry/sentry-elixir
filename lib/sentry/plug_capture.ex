@@ -226,7 +226,7 @@ defmodule Sentry.PlugCapture do
         Enum.map(args, fn
           ^conn -> scrubbed_conn
           ^params -> scrubbed_conn.params
-          other -> Sentry.Scrubber.scrub(other)
+          other -> Sentry.Scrubber.scrub(other, keep_structs: true)
         end)
     end
   end

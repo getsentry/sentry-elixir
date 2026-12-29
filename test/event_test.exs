@@ -117,7 +117,7 @@ defmodule Sentry.EventTest do
 
       event =
         event_with_stacktrace_args([
-          %{credential: %Sentry.Credential{name: "billing", value: "fake-secret"}}
+          %{credential: %Sentry.Credential{name: "billing", value: "FAKE-1234-ABCD"}}
         ])
 
       assert vars_for_failing_frame(event) ==
