@@ -792,7 +792,7 @@ defmodule Sentry.Config do
       zstd on OTP 28+ when the DSN host is `sentry.io` or a subdomain of it, and
       gzip otherwise. Set it to `false` to send uncompressed bodies, for example
       when a test server reads them.
-      *Available since v14.3.0*.
+      *Available since v14.4.0*.
       """
     ],
     finch_pool_opts: [
