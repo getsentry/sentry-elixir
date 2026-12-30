@@ -113,7 +113,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       store_scrubber(opts)
 
       if Phoenix.LiveView.connected?(socket) do
-        socket |> get_connect_info_if_root(:uri) |> uri_host() |> Context.put_request_host()
+        socket |> safe_get_connect_info(:uri) |> uri_host() |> Context.put_request_host()
       end
 
       {:cont, socket}
@@ -252,19 +252,18 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
 
     defp get_connect_info_if_root(socket, key) do
       case socket.parent_pid do
-        nil ->
-          # Bandit raises when the transport is already closed (e.g. client disconnect
-          # during mount). Because Bandit is an optional dependency, we rescue broadly
-          # rather than matching on Bandit.TransportError directly.
-          try do
-            get_connect_info(socket, key)
-          rescue
-            _ -> nil
-          end
-
-        pid when is_pid(pid) ->
-          nil
+        nil -> safe_get_connect_info(socket, key)
+        pid when is_pid(pid) -> nil
       end
+    end
+
+    defp safe_get_connect_info(socket, key) do
+      # Bandit raises when the transport is already closed (e.g. client disconnect
+      # during mount). Because Bandit is an optional dependency, we rescue broadly
+      # rather than matching on Bandit.TransportError directly.
+      get_connect_info(socket, key)
+    rescue
+      _ -> nil
     end
 
     defp maybe_attach_hook_handle_params(socket) do

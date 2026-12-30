@@ -237,6 +237,28 @@ defmodule Sentry.LiveViewHookTest do
     end
   end
 
+  test "classifies the host in metrics recorded by nested LiveViews" do
+    %{ref: ref, telemetry_processor: processor} =
+      Sentry.Test.setup_sentry(collect_envelopes: true)
+
+    socket = %Phoenix.LiveView.Socket{
+      parent_pid: self(),
+      transport_pid: self(),
+      private: %{connect_info: %{uri: URI.parse("http://localhost:4000/live")}}
+    }
+
+    {:cont, _socket} =
+      Sentry.LiveViewHook.on_mount(:default, :not_mounted_at_router, %{}, socket)
+
+    Sentry.Metrics.count("live_view.action", 1)
+    :ok = Sentry.TelemetryProcessor.flush(processor)
+
+    assert [%{"items" => [%{"attributes" => attributes}]}] =
+             Sentry.Test.collect_sentry_metric_items(ref, 1)
+
+    assert attributes["sentry.is_localhost"] == %{"type" => "boolean", "value" => true}
+  end
+
   test "does not log an error when a liveview is a child of a non-live phoenix controller/view",
        %{conn: conn} do
     conn = get(conn, "/dead_test")
