@@ -70,6 +70,15 @@ defmodule Sentry.TestTest do
       assert event["message"]["formatted"] == "collected"
     end
 
+    test "collect_envelopes decodes gzipped envelopes" do
+      %{ref: ref} = SentryTest.setup_sentry(collect_envelopes: true, http_compression: true)
+
+      assert {:ok, _} = Sentry.capture_message("compressed", result: :sync)
+
+      assert [[{%{"type" => "event"}, event}]] = SentryTest.collect_envelopes(ref, 1)
+      assert event["message"]["formatted"] == "compressed"
+    end
+
     test "collect_envelopes accepts collector options forwarded to the collector" do
       %{ref: ref} = SentryTest.setup_sentry(collect_envelopes: [type: "event"])
 

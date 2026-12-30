@@ -47,15 +47,16 @@ defmodule Sentry.Transport do
 
   # Limits are re-applied before every attempt, because a response handled while
   # we slept may have introduced one. Retries recurse with the already-filtered
-  # envelope, so each pass only reports the items it newly discards.
-  defp post_envelope_with_retries(client, envelope, retries_left) do
+  # envelope, so each pass only reports the items it newly discards. They also
+  # pass on the last payload, so an unchanged envelope is encoded only once.
+  defp post_envelope_with_retries(client, envelope, retries_left, last_payload \\ nil) do
     case filter_rate_limited(envelope) do
       {:send, filtered_envelope, discarded_items} ->
         record_discarded_envelope_items(:ratelimit_backoff, discarded_items)
 
-        case Envelope.to_binary(filtered_envelope) do
-          {:ok, body} ->
-            post_filtered_envelope(client, filtered_envelope, body, retries_left)
+        case encode_payload(filtered_envelope, discarded_items, content_encoding(), last_payload) do
+          {:ok, payload} ->
+            post_filtered_envelope(client, filtered_envelope, payload, retries_left)
 
           {:error, reason} ->
             {:error, ClientError.new({:invalid_json, reason})}
@@ -67,8 +68,20 @@ defmodule Sentry.Transport do
     end
   end
 
-  defp post_filtered_envelope(client, %Envelope{items: items} = envelope, body, retries_left) do
+  defp encode_payload(_envelope, [], encoding, {encoding, _body} = last_payload) do
+    {:ok, last_payload}
+  end
+
+  defp encode_payload(envelope, _discarded_items, encoding, _last_payload) do
+    with {:ok, body} <- Envelope.to_binary(envelope) do
+      {:ok, {encoding, compress(encoding, body)}}
+    end
+  end
+
+  defp post_filtered_envelope(client, %Envelope{items: items} = envelope, payload, retries_left) do
+    {encoding, body} = payload
     {endpoint, headers} = get_endpoint_and_headers()
+    headers = if encoding, do: [{"Content-Encoding", encoding} | headers], else: headers
 
     case request(client, endpoint, headers, body) do
       {:ok, id} ->
@@ -86,7 +99,7 @@ defmodule Sentry.Transport do
       {:error, _reason} when retries_left != [] ->
         [sleep_interval | retries_left] = retries_left
         Process.sleep(sleep_interval)
-        post_envelope_with_retries(client, envelope, retries_left)
+        post_envelope_with_retries(client, envelope, retries_left, payload)
 
       {:error, {:http, {status, headers, body}}} ->
         record_discarded_envelope_items(:send_error, items)
@@ -216,6 +229,37 @@ defmodule Sentry.Transport do
       _other ->
         nil
     end)
+  end
+
+  defp content_encoding do
+    if Config.http_compression?(), do: content_encoding(Config.dsn())
+  end
+
+  defp compress(nil, body), do: body
+  defp compress("gzip", body), do: :zlib.gzip(body)
+
+  # `:zstd` is part of OTP 28+.
+  if Code.ensure_loaded?(:zstd) do
+    # `:zstd` compresses each binary that it gets in one NIF call on a normal scheduler,
+    # so larger bodies are split to let other processes run in between.
+    @zstd_chunk_size 64 * 1024
+
+    defp compress("zstd", body) do
+      body |> zstd_chunks() |> :zstd.compress() |> IO.iodata_to_binary()
+    end
+
+    defp zstd_chunks(<<chunk::binary-size(@zstd_chunk_size), rest::binary>>) when rest != "" do
+      [chunk | zstd_chunks(rest)]
+    end
+
+    defp zstd_chunks(rest), do: [rest]
+
+    # Self-hosted Relay before 24.10.0 rejects zstd, and the DSN does not tell its version.
+    defp content_encoding(dsn) do
+      if Sentry.DSN.sentry_saas?(dsn), do: "zstd", else: "gzip"
+    end
+  else
+    defp content_encoding(_dsn), do: "gzip"
   end
 
   defp get_endpoint_and_headers do

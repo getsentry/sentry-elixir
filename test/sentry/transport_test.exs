@@ -1,6 +1,8 @@
 defmodule Sentry.TransportTest do
   use Sentry.Case, async: false
 
+  @compile {:no_warn_undefined, :zstd}
+
   import Sentry.TestHelpers
   import ExUnit.CaptureLog
 
@@ -13,6 +15,19 @@ defmodule Sentry.TransportTest do
     HackneyClient,
     Transport
   }
+
+  @saas_dsn "https://public:secret@o1.ingest.us.sentry.io/1"
+
+  # Runs in the test process: returns the queued `:responses` and keeps the `:requests`,
+  # newest first.
+  defmodule ScriptedClient do
+    def post(_endpoint, headers, body) do
+      [response | responses] = Process.get(:responses)
+      Process.put(:responses, responses)
+      Process.put(:requests, [{headers, body} | Process.get(:requests, [])])
+      response
+    end
+  end
 
   describe "encode_and_post_envelope/2" do
     setup do
@@ -45,6 +60,90 @@ defmodule Sentry.TransportTest do
       end)
 
       assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
+    end
+
+    test "gzips the payload for a self-hosted DSN", %{bypass: bypass} do
+      put_test_config(http_compression: true)
+      envelope = Envelope.from_event(Event.create_event(message: "Hello 1"))
+
+      Bypass.expect(bypass, "POST", "/api/1/envelope/", fn conn ->
+        assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+        assert Plug.Conn.get_req_header(conn, "content-encoding") == ["gzip"]
+        assert Envelope.to_binary(envelope) == {:ok, :zlib.gunzip(body)}
+
+        Plug.Conn.resp(conn, 200, ~s<{"id":"123"}>)
+      end)
+
+      assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, FinchClient)
+    end
+
+    if Code.ensure_loaded?(:zstd) do
+      test "compresses the payload with zstd for a sentry.io DSN" do
+        put_test_config(http_compression: true, dsn: @saas_dsn)
+
+        # One chunk, and several chunks of data that does and does not compress.
+        for data <- ["a", String.duplicate("a", 1_000_000), :crypto.strong_rand_bytes(1_000_000)] do
+          envelope = envelope_with_attachment(data)
+          Process.put(:responses, [{:ok, 200, [], ~s<{"id":"123"}>}])
+
+          assert {:ok, "123"} = Transport.encode_and_post_envelope(envelope, ScriptedClient)
+
+          assert [{headers, body}] = Process.delete(:requests)
+          assert {"Content-Encoding", "zstd"} in headers
+
+          assert Envelope.to_binary(envelope) ==
+                   {:ok, body |> :zstd.decompress() |> IO.iodata_to_binary()}
+        end
+      end
+    end
+
+    test "discards the envelope when Sentry rejects the encoding",
+         %{client_report_sender: sender} do
+      put_test_config(http_compression: true, dsn: @saas_dsn)
+      envelope = Envelope.from_event(Event.create_event(message: "Hello"))
+      Process.put(:responses, [{:ok, 415, [], "Unsupported Media Type"}])
+
+      assert {:error, %ClientError{reason: :server_error}} =
+               Transport.encode_and_post_envelope(envelope, ScriptedClient, _retries = [])
+
+      assert [_request] = Process.get(:requests)
+      assert :sys.get_state(sender) == %{{:send_error, "error"} => 1}
+    end
+
+    test "reuses the encoded payload when a retry sends the same items" do
+      put_test_config(http_compression: true)
+      Process.put(:responses, [{:ok, 503, [], "{}"}, {:ok, 200, [], ~s<{"id":"123"}>}])
+
+      assert {:ok, "123"} =
+               Transport.encode_and_post_envelope(
+                 envelope_with_attachment(),
+                 ScriptedClient,
+                 _retries = [0]
+               )
+
+      assert [{_, second_body}, {_, first_body}] = Process.get(:requests)
+      # Equal bodies could also come from a second compression.
+      assert :erts_debug.same(first_body, second_body)
+    end
+
+    test "encodes the payload again when a retry sends fewer items" do
+      put_test_config(http_compression: true)
+
+      Process.put(:responses, [
+        {:ok, 503, [{"X-Sentry-Rate-Limits", "60:attachment:key"}], "{}"},
+        {:ok, 200, [], ~s<{"id":"123"}>}
+      ])
+
+      assert {:ok, "123"} =
+               Transport.encode_and_post_envelope(
+                 envelope_with_attachment(),
+                 ScriptedClient,
+                 _retries = [0]
+               )
+
+      assert [{_, second_body}, {_, first_body}] = Process.get(:requests)
+      assert :zlib.gunzip(first_body) =~ ~s("type":"attachment")
+      refute :zlib.gunzip(second_body) =~ ~s("type":"attachment")
     end
 
     test "returns an error if the HTTP client returns a badly-typed response" do
@@ -869,9 +968,9 @@ defmodule Sentry.TransportTest do
     error.reason
   end
 
-  defp envelope_with_attachment do
+  defp envelope_with_attachment(data \\ "report") do
     event = Event.create_event(message: "event with attachment")
-    attachment = %Attachment{filename: "report.txt", data: "report"}
+    attachment = %Attachment{filename: "report.txt", data: data}
 
     Envelope.from_event(%Event{event | attachments: [attachment]})
   end
