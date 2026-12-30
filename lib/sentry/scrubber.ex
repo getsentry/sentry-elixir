@@ -562,9 +562,9 @@ defmodule Sentry.Scrubber do
 
   Recursively scrubs a map: any value whose key is in the configured sensitive
   key list is replaced with the placeholder, and the remaining values are
-  scrubbed in turn. Lists are scrubbed element-wise, structs are scrubbed as
-  maps, and credit-card-shaped binaries are replaced with the placeholder. Any
-  other leaf value is returned unchanged.
+  scrubbed in turn. Lists and tuples are scrubbed element-wise, structs are
+  scrubbed as maps, and credit-card-shaped binaries are replaced with the
+  placeholder. Any other leaf value is returned unchanged.
 
   Accepts the same `:keys` option as the other scrubbing functions:
 
@@ -653,6 +653,13 @@ defmodule Sentry.Scrubber do
 
   def scrub(value, opts) when is_binary(value) and is_list(opts),
     do: if(value =~ credit_card_regex(), do: @scrubbed_value, else: value)
+
+  def scrub(tuple, opts) when is_tuple(tuple) and is_list(opts) do
+    tuple
+    |> Tuple.to_list()
+    |> scrub(opts)
+    |> List.to_tuple()
+  end
 
   def scrub(value, opts) when is_list(opts), do: value
 

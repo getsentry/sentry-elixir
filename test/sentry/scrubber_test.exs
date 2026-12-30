@@ -75,8 +75,9 @@ defmodule Sentry.ScrubberTest do
     end
 
     test "redacts credit-card-shaped values" do
-      assert Scrubber.scrub(%{"cc" => "4111111111111111"}) ==
-               %{"cc" => "[Filtered]"}
+      assert Scrubber.scrub(%{"cc" => "4111111111111111"}) == %{"cc" => "[Filtered]"}
+
+      assert Scrubber.scrub({"cc", "4111111111111111"}, []) == {"cc", "[Filtered]"}
     end
 
     test "scrubs structs by converting them to maps" do

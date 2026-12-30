@@ -71,6 +71,12 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
              ]
     end
 
+    test "scrubs the contents of a tuple arg" do
+      assert StacktraceScrubber.scrub_args([{:ok, %{password: "hunter2"}}]) == [
+               {:ok, %{password: "[Filtered]"}}
+             ]
+    end
+
     test "redacts a credit-card-like string arg" do
       assert StacktraceScrubber.scrub_args(["4242424242424242"]) == ["[Filtered]"]
     end
