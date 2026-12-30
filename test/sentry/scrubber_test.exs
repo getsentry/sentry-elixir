@@ -69,14 +69,19 @@ defmodule Sentry.ScrubberTest do
                %{"outer" => %{"secret" => "[Filtered]"}}
     end
 
+    test "recurses into nested keyword lists" do
+      assert Scrubber.scrub([outer: [secret: "shh"]], []) == [outer: [secret: "[Filtered]"]]
+    end
+
     test "recurses into lists of maps" do
       assert Scrubber.scrub(%{"items" => [%{"passwd" => "1"}, %{"ok" => 2}]}) ==
                %{"items" => [%{"passwd" => "[Filtered]"}, %{"ok" => 2}]}
     end
 
     test "redacts credit-card-shaped values" do
-      assert Scrubber.scrub(%{"cc" => "4111111111111111"}) ==
-               %{"cc" => "[Filtered]"}
+      assert Scrubber.scrub(%{"cc" => "4111111111111111"}) == %{"cc" => "[Filtered]"}
+
+      assert Scrubber.scrub({"cc", "4111111111111111"}, []) == {"cc", "[Filtered]"}
     end
 
     test "scrubs structs by converting them to maps" do
@@ -89,6 +94,11 @@ defmodule Sentry.ScrubberTest do
     test "respects custom :keys option" do
       assert Scrubber.scrub(%{"api_key" => "x", "password" => "y"}, keys: ["api_key"]) ==
                %{"api_key" => "[Filtered]", "password" => "y"}
+    end
+
+    test "honors :keys for keyword lists" do
+      assert Scrubber.scrub([internal_ref: "abc", password: "hunter2"], keys: ["internal_ref"]) ==
+               [internal_ref: "[Filtered]", password: "hunter2"]
     end
 
     test "leaves non-sensitive values untouched" do
