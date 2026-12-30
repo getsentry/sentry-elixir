@@ -18,7 +18,9 @@ defmodule Sentry.Scrubber.StacktraceScrubber do
   Uses `Sentry.Scrubber.scrub/2`, keeping the type of every struct.
   """
   @spec scrub_args([term()]) :: [term()]
-  def scrub_args(args) when is_list(args), do: Sentry.Scrubber.scrub(args, keep_structs: true)
+  def scrub_args(args) when is_list(args) do
+    Enum.map(args, &Sentry.Scrubber.scrub(&1, keep_structs: true))
+  end
 
   @doc """
   Scrubs an exception's `:args` and returns the updated exception.

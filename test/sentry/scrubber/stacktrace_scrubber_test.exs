@@ -71,6 +71,33 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
              ]
     end
 
+    test "redacts sensitive values in a keyword list arg" do
+      assert StacktraceScrubber.scrub_args([[password: "hunter2", username: "app"]]) == [
+               [password: "[Filtered]", username: "app"]
+             ]
+    end
+
+    test "redacts sensitive values in a nested keyword list" do
+      assert StacktraceScrubber.scrub_args([[opts: [password: "hunter2"]]]) == [
+               [opts: [password: "[Filtered]"]]
+             ]
+    end
+
+    test "leaves pairs alone outside a keyword list" do
+      # The argument list itself is not a keyword list.
+      args = [{:password, "a"}, {:token, "b"}]
+      assert StacktraceScrubber.scrub_args(args) == args
+
+      args = [
+        {{:password, "a"}, {:token, "b"}},
+        [{:password, "a"}, :other],
+        [:other, {:password, "a"}],
+        [{{:password, 1}, "a"}]
+      ]
+
+      assert StacktraceScrubber.scrub_args(args) == args
+    end
+
     test "scrubs the contents of a tuple arg" do
       assert StacktraceScrubber.scrub_args([{:ok, %{password: "hunter2"}}]) == [
                {:ok, %{password: "[Filtered]"}}

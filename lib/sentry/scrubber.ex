@@ -566,6 +566,9 @@ defmodule Sentry.Scrubber do
   scrubbed as maps, and credit-card-shaped binaries are replaced with the
   placeholder. Any other leaf value is returned unchanged.
 
+  A keyword list has its sensitive keys redacted like a map. A pair anywhere
+  else is not treated as a key and value.
+
   Accepts the same `:keys` option as the other scrubbing functions:
 
     * `:keys` - the list of sensitive keys to redact. Defaults to
@@ -649,7 +652,14 @@ defmodule Sentry.Scrubber do
     end
   end
 
-  def scrub([head | tail], opts) when is_list(opts), do: [scrub(head, opts) | scrub(tail, opts)]
+  def scrub(list, opts) when is_list(list) and is_list(opts) do
+    # Keys are only matched in a keyword list. Elsewhere a 2-tuple may mean anything.
+    if Keyword.keyword?(list) do
+      Enum.map(list, &scrub_pair(&1, opts))
+    else
+      scrub_elements(list, opts)
+    end
+  end
 
   def scrub(value, opts) when is_binary(value) and is_list(opts),
     do: if(value =~ credit_card_regex(), do: @scrubbed_value, else: value)
@@ -657,7 +667,9 @@ defmodule Sentry.Scrubber do
   def scrub(tuple, opts) when is_tuple(tuple) and is_list(opts) do
     tuple
     |> Tuple.to_list()
-    |> scrub(opts)
+    # Elements are mapped one by one: passing them to scrub/2 as a list could
+    # make a tuple of pairs look like a keyword list.
+    |> Enum.map(&scrub(&1, opts))
     |> List.to_tuple()
   end
 
@@ -686,6 +698,24 @@ defmodule Sentry.Scrubber do
 
   def scrub(conn, :url) when is_struct(conn, Plug.Conn),
     do: scrub_url(Plug.Conn.request_url(conn))
+
+  defp scrub_pair({key, value}, opts) do
+    if sensitive_key?(key, param_keys(opts)) do
+      {key, @scrubbed_value}
+    else
+      scrub({key, value}, opts)
+    end
+  end
+
+  # Walks the list without re-checking each tail, which could pass for a
+  # keyword list on its own. Also handles improper lists.
+  defp scrub_elements([head | tail], opts) do
+    [scrub(head, opts) | scrub_elements(tail, opts)]
+  end
+
+  defp scrub_elements(tail, opts) do
+    scrub(tail, opts)
+  end
 
   defp scrub_conn(conn, fields, uri) do
     Enum.reduce(fields, conn, fn {field, strategy}, acc ->
