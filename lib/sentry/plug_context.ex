@@ -206,20 +206,8 @@ defmodule Sentry.PlugContext do
 
       request = build_request_interface_data(conn, opts)
       Sentry.Context.set_request_context(request)
-      Sentry.Context.put_request_localhost(localhost?(conn.host))
+      Sentry.Context.put_request_host(conn.host)
       conn
-    end
-
-    defp localhost?(host) do
-      host = String.downcase(host)
-
-      host in ["localhost", "127.0.0.1"] or
-        String.ends_with?(host, ".localhost") or loopback_ipv6?(host)
-    end
-
-    defp loopback_ipv6?(host) do
-      address = host |> String.trim_leading("[") |> String.trim_trailing("]") |> to_charlist()
-      :inet.parse_ipv6strict_address(address) == {:ok, {0, 0, 0, 0, 0, 0, 0, 1}}
     end
   end
 

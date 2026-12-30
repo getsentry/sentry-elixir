@@ -14,6 +14,11 @@ defmodule SentryTest.Live do
     {:ok, socket}
   end
 
+  def handle_event("record_metric", _params, socket) do
+    Sentry.Metrics.count("live_view.action", 1)
+    {:noreply, socket}
+  end
+
   def handle_event(_event, _params, socket) do
     {:noreply, socket}
   end
@@ -212,6 +217,24 @@ defmodule Sentry.LiveViewHookTest do
     {:ok, _view, html} = live(conn, "/hook_test")
     assert html =~ "<h1>Testing Sentry hooks</h1>"
     assert html =~ "I&#39;m a LiveComponent"
+  end
+
+  test "classifies the host in metrics recorded by connected LiveView handlers" do
+    %{ref: ref, telemetry_processor: processor} =
+      Sentry.Test.setup_sentry(collect_envelopes: true)
+
+    for {host, localhost?} <- [{"localhost", true}, {"shop.example.com", false}] do
+      {:ok, view, _html} = live(%{build_conn() | host: host}, "/hook_test")
+      :ok = Sentry.Test.allow_sentry_reports(self(), view.pid)
+
+      render_hook(view, "record_metric")
+      :ok = Sentry.TelemetryProcessor.flush(processor)
+
+      assert [%{"items" => [%{"attributes" => attributes}]}] =
+               Sentry.Test.collect_sentry_metric_items(ref, 1)
+
+      assert attributes["sentry.is_localhost"] == %{"type" => "boolean", "value" => localhost?}
+    end
   end
 
   test "does not log an error when a liveview is a child of a non-live phoenix controller/view",

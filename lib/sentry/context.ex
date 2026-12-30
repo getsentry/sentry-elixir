@@ -332,15 +332,29 @@ defmodule Sentry.Context do
   end
 
   @doc false
-  @spec put_request_localhost(boolean()) :: :ok
-  def put_request_localhost(localhost?) when is_boolean(localhost?) do
-    Process.put(@request_localhost_key, localhost?)
+  @spec put_request_host(String.t() | nil) :: :ok
+  def put_request_host(host) do
+    Process.put(@request_localhost_key, localhost?(host))
     :ok
   end
 
   @doc false
   @spec request_localhost?() :: boolean()
   def request_localhost?, do: Process.get(@request_localhost_key, false)
+
+  defp localhost?(nil), do: false
+
+  defp localhost?(host) do
+    host = String.downcase(host)
+
+    host in ["localhost", "127.0.0.1"] or
+      String.ends_with?(host, ".localhost") or loopback_ipv6?(host)
+  end
+
+  defp loopback_ipv6?(host) do
+    address = host |> String.trim_leading("[") |> String.trim_trailing("]") |> to_charlist()
+    :inet.parse_ipv6strict_address(address) == {:ok, {0, 0, 0, 0, 0, 0, 0, 1}}
+  end
 
   @doc """
   Clears all existing context for the current process.

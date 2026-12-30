@@ -172,8 +172,14 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
         data: scrub(params)
       })
 
-      if uri = get_connect_info_if_root(socket, :uri) do
-        Context.set_request_context(%{url: uri |> URI.to_string() |> scrub_uri()})
+      connect_uri = get_connect_info_if_root(socket, :uri)
+
+      if connect_uri do
+        Context.set_request_context(%{url: connect_uri |> URI.to_string() |> scrub_uri()})
+      end
+
+      if Phoenix.LiveView.connected?(socket) do
+        Context.put_request_host(uri_host(socket.host_uri) || uri_host(connect_uri))
       end
 
       if user_agent = get_connect_info_if_root(socket, :user_agent) do
@@ -202,6 +208,9 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
     else
       socket -> {:cont, socket}
     end
+
+    defp uri_host(%URI{host: host}), do: host
+    defp uri_host(_uri), do: nil
 
     defp handle_event_hook(event, params, socket) do
       Context.add_breadcrumb(%{
