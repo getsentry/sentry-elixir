@@ -43,6 +43,51 @@ defmodule Sentry.Scrubber.StacktraceScrubberTest do
       assert scrubbed.name == "Alice"
     end
 
+    test "keeps the type of a struct inside a map" do
+      credential = %Sentry.Credential{name: "billing", value: "FAKE-1234-ABCD"}
+
+      assert StacktraceScrubber.scrub_args([%{credential: credential}]) == [
+               %{credential: credential}
+             ]
+    end
+
+    test "keeps the type of a struct inside another struct" do
+      credential = %Sentry.Credential{
+        name: %Sentry.Credential{name: "billing", value: "FAKE-1234-ABCD"}
+      }
+
+      assert StacktraceScrubber.scrub_args([credential]) == [credential]
+    end
+
+    test "still filters the fields of a nested struct" do
+      assert StacktraceScrubber.scrub_args([
+               %{card: %Card{card_number: "4242424242424242", secret: "top-secret"}}
+             ]) == [%{card: %Card{card_number: "[Filtered]", secret: "[Filtered]"}}]
+    end
+
+    test "scrubs the contents of a list arg" do
+      assert StacktraceScrubber.scrub_args([[%{password: "secret"}]]) == [
+               [%{password: "[Filtered]"}]
+             ]
+    end
+
+    test "redacts a credit-card-like string arg" do
+      assert StacktraceScrubber.scrub_args(["4242424242424242"]) == ["[Filtered]"]
+    end
+
+    test "scrubs an improper list without crashing" do
+      assert StacktraceScrubber.scrub_args([[%{password: "secret"} | "tail"]]) == [
+               [%{password: "[Filtered]"} | "tail"]
+             ]
+    end
+
+    test "scrubs a Plug.Conn nested inside an arg" do
+      assert [%{conn: %Plug.Conn{params: %{"password" => "[Filtered]"}}}] =
+               StacktraceScrubber.scrub_args([
+                 %{conn: %Plug.Conn{params: %{"password" => "secret"}}}
+               ])
+    end
+
     test "scrubs each arg independently, with no conn/params mirroring" do
       # A registered body_scrubber only governs the conn's params field; the standalone
       # params arg is scrubbed independently with the default keys (no mirror).

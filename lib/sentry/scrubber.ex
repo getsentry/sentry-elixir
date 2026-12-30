@@ -571,6 +571,9 @@ defmodule Sentry.Scrubber do
     * `:keys` - the list of sensitive keys to redact. Defaults to
       `default_param_keys/0`.
 
+    * `:keep_structs` - when `true`, structs keep their type instead of becoming
+      plain maps. Defaults to `false`.
+
   ## Scrubbing a single `%Plug.Conn{}` field — `scrub(conn, field)`
 
   Extracts the given field from the `conn` and applies the SDK's *default*
@@ -612,9 +615,9 @@ defmodule Sentry.Scrubber do
       Sentry.Scrubber.scrub(conn, assigns: :clear, query_params: :params)
   """
   @doc since: "13.1.0"
-  @spec scrub(map(), [option()]) :: map()
-  @spec scrub(list(), [option()]) :: list()
-  @spec scrub(term(), [option()]) :: term()
+  @spec scrub(map(), [option() | {:keep_structs, boolean()}]) :: map()
+  @spec scrub(list(), [option() | {:keep_structs, boolean()}]) :: list()
+  @spec scrub(term(), [option() | {:keep_structs, boolean()}]) :: term()
   @spec scrub(Plug.Conn.t(), keyword()) :: Plug.Conn.t()
   @spec scrub(Plug.Conn.t(), :body | :headers | :cookies | :url) :: term()
 
@@ -628,17 +631,25 @@ defmodule Sentry.Scrubber do
   end
 
   def scrub(conn, overrides) when is_struct(conn, Plug.Conn) and is_list(overrides) do
+    # A conn nested in a map or list receives the options meant for the value around it.
+    overrides = Keyword.drop(overrides, [:keys, :keep_structs])
     fields = Keyword.merge(@scrubbable_conn_fields, overrides)
     uri = if url_scrubbed?(fields), do: scrubbed_uri(conn)
 
     scrub_conn(conn, fields, uri)
   end
 
-  def scrub(struct, opts)
-      when is_struct(struct) and not is_struct(struct, Plug.Conn) and is_list(opts),
-      do: struct |> Map.from_struct() |> scrub(opts)
+  def scrub(struct, opts) when is_struct(struct) and is_list(opts) do
+    scrubbed = struct |> Map.from_struct() |> scrub(opts)
 
-  def scrub(list, opts) when is_list(list), do: Enum.map(list, &scrub(&1, opts))
+    if opts[:keep_structs] do
+      struct(struct, scrubbed)
+    else
+      scrubbed
+    end
+  end
+
+  def scrub([head | tail], opts) when is_list(opts), do: [scrub(head, opts) | scrub(tail, opts)]
 
   def scrub(value, opts) when is_binary(value) and is_list(opts),
     do: if(value =~ credit_card_regex(), do: @scrubbed_value, else: value)

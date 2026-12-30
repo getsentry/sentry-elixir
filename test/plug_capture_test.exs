@@ -40,6 +40,23 @@ defmodule Sentry.PlugCaptureTest do
     end
   end
 
+  # https://hexdocs.pm/phoenix/Phoenix.Controller.html#module-overriding-action-2-for-custom-arguments
+  defmodule ExtraArgController do
+    use Phoenix.Controller, formats: []
+
+    plug :assign_current_user
+
+    def action(%{assigns: %{current_user: user}, params: params} = conn, _) do
+      apply(__MODULE__, action_name(conn), [conn, params, user])
+    end
+
+    def show(conn, %{"required_param" => true}, _user), do: conn
+
+    defp assign_current_user(conn, _opts) do
+      assign(conn, :current_user, %{credential: %Sentry.Credential{value: "FAKE-1234-ABCD"}})
+    end
+  end
+
   defmodule PhoenixRouter do
     use Phoenix.Router
 
@@ -52,6 +69,7 @@ defmodule Sentry.PlugCaptureTest do
         PhoenixController,
         :action_clause_error_without_conn
 
+    get "/extra_arg", ExtraArgController, :show
     get "/assigns_route", PhoenixController, :assigns
     get "/unreportable_attachment_route", PhoenixController, :unreportable_attachment
     get "/reset_password/:token", PhoenixController, :action_clause_error
@@ -415,6 +433,23 @@ defmodule Sentry.PlugCaptureTest do
       refute exception.value =~ ~s(query_string: "password=secret")
 
       assert log =~ ~r/domain=(\w+\.)*sentry \[error\]\s+:scrubber callback failed/
+    end
+
+    test "keeps hidden fields hidden in extra args passed by a custom action/2" do
+      assert_raise Phoenix.ActionClauseError, fn ->
+        conn(:get, "/extra_arg")
+        |> call_phoenix_endpoint()
+      end
+
+      event =
+        assert_sentry_report(:event,
+          culprit: "Sentry.PlugCaptureTest.ExtraArgController.show/3"
+        )
+
+      assert [%{value: value}] = event.exception
+      refute value =~ "FAKE-1234-ABCD"
+      assert [_, arg3] = String.split(value, ~r/#\s*3\s*\n/)
+      assert String.trim(arg3) == "%{credential: #Sentry.Credential<name: nil, ...>}"
     end
 
     test "scrubs the args of an action clause error that holds no conn" do
