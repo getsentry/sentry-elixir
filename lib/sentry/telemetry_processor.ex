@@ -43,7 +43,7 @@ defmodule Sentry.TelemetryProcessor do
 
   alias Sentry.Telemetry.{Buffer, Category, Scheduler}
   alias Sentry.Transport.RateLimiter
-  alias Sentry.{CheckIn, Event, LogEvent, Metric, Transaction}
+  alias Sentry.{CheckIn, Event, LogEvent, Metric, Spotlight, Transaction}
 
   @default_name __MODULE__
 
@@ -238,7 +238,8 @@ defmodule Sentry.TelemetryProcessor do
   defp add_to_buffer(processor, category, item) when is_atom(processor) do
     data_category = Category.data_category(category)
 
-    if RateLimiter.rate_limited_for_category?(data_category) do
+    if not Spotlight.batched_category?(category) and
+         RateLimiter.rate_limited_for_category?(data_category) do
       {:ok, {:rate_limited, data_category}}
     else
       Buffer.add(buffer_name(processor, category), item)
@@ -250,7 +251,8 @@ defmodule Sentry.TelemetryProcessor do
   defp add_to_buffer(processor, category, item) do
     data_category = Category.data_category(category)
 
-    if RateLimiter.rate_limited_for_category?(data_category) do
+    if not Spotlight.batched_category?(category) and
+         RateLimiter.rate_limited_for_category?(data_category) do
       {:ok, {:rate_limited, data_category}}
     else
       buffer = get_buffer(processor, category)
