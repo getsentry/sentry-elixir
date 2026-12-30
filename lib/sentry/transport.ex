@@ -9,7 +9,6 @@ defmodule Sentry.Transport do
     ClientError,
     ClientReport,
     Config,
-    DSN,
     Envelope,
     Event,
     LogBatch,
@@ -23,13 +22,6 @@ defmodule Sentry.Transport do
   @default_retries [1000, 2000, 4000, 8000]
   @sentry_version 5
   @sentry_client "sentry-elixir/#{Mix.Project.config()[:version]}"
-
-  # `:zstd` is part of OTP 28+.
-  @compile {:no_warn_undefined, :zstd}
-
-  # `:zstd` compresses each binary that it gets in one NIF call on a normal scheduler,
-  # so larger bodies are split to let other processes run in between.
-  @zstd_chunk_size 64 * 1024
 
   @spec default_retries() :: [pos_integer(), ...]
   def default_retries do
@@ -239,27 +231,36 @@ defmodule Sentry.Transport do
     end)
   end
 
-  # Self-hosted Relay before 24.10.0 rejects zstd, and the DSN does not tell its version.
   defp content_encoding do
-    cond do
-      not Config.http_compression?() -> nil
-      Code.ensure_loaded?(:zstd) and DSN.sentry_saas?(Config.dsn()) -> "zstd"
-      true -> "gzip"
-    end
+    if Config.http_compression?(), do: content_encoding(Config.dsn())
   end
 
   defp compress(nil, body), do: body
   defp compress("gzip", body), do: :zlib.gzip(body)
 
-  defp compress("zstd", body) do
-    body |> zstd_chunks() |> :zstd.compress() |> IO.iodata_to_binary()
-  end
+  # `:zstd` is part of OTP 28+.
+  if Code.ensure_loaded?(:zstd) do
+    # `:zstd` compresses each binary that it gets in one NIF call on a normal scheduler,
+    # so larger bodies are split to let other processes run in between.
+    @zstd_chunk_size 64 * 1024
 
-  defp zstd_chunks(<<chunk::binary-size(@zstd_chunk_size), rest::binary>>) when rest != "" do
-    [chunk | zstd_chunks(rest)]
-  end
+    defp compress("zstd", body) do
+      body |> zstd_chunks() |> :zstd.compress() |> IO.iodata_to_binary()
+    end
 
-  defp zstd_chunks(rest), do: [rest]
+    defp zstd_chunks(<<chunk::binary-size(@zstd_chunk_size), rest::binary>>) when rest != "" do
+      [chunk | zstd_chunks(rest)]
+    end
+
+    defp zstd_chunks(rest), do: [rest]
+
+    # Self-hosted Relay before 24.10.0 rejects zstd, and the DSN does not tell its version.
+    defp content_encoding(dsn) do
+      if Sentry.DSN.sentry_saas?(dsn), do: "zstd", else: "gzip"
+    end
+  else
+    defp content_encoding(_dsn), do: "gzip"
+  end
 
   defp get_endpoint_and_headers do
     %Sentry.DSN{} = dsn = Config.dsn()
