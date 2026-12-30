@@ -148,6 +148,7 @@ defmodule Sentry.Context do
   @tags_key :tags
   @extra_key :extra
   @request_key :request
+  @request_localhost_key {__MODULE__, :request_localhost}
   @breadcrumbs_key :breadcrumbs
   @attachments_key :attachments
 
@@ -330,6 +331,33 @@ defmodule Sentry.Context do
     set_context(@request_key, request_context)
   end
 
+  @doc false
+  @spec put_request_host(String.t() | nil) :: :ok
+  def put_request_host(host) do
+    Process.put(@request_localhost_key, localhost?(host))
+    :ok
+  end
+
+  @doc false
+  @spec request_localhost?() :: boolean()
+  def request_localhost?, do: Process.get(@request_localhost_key, false)
+
+  defp localhost?(nil), do: false
+
+  defp localhost?(host) do
+    host = String.downcase(host)
+
+    host in ["localhost", "127.0.0.1"] or
+      String.ends_with?(host, ".localhost") or loopback_ipv6?(host)
+  end
+
+  defp loopback_ipv6?(host) do
+    address =
+      host |> String.trim_leading("[") |> String.trim_trailing("]") |> :binary.bin_to_list()
+
+    :inet.parse_ipv6strict_address(address) == {:ok, {0, 0, 0, 0, 0, 0, 0, 1}}
+  end
+
   @doc """
   Clears all existing context for the current process.
 
@@ -345,6 +373,7 @@ defmodule Sentry.Context do
   """
   @spec clear_all() :: :ok
   def clear_all do
+    Process.delete(@request_localhost_key)
     :logger.update_process_metadata(%{@logger_metadata_key => %{}})
   end
 

@@ -54,7 +54,8 @@ defmodule Sentry.Metric do
   def attach_default_attributes(%__MODULE__{} = metric) do
     default_attrs = %{
       "sentry.sdk.name" => "sentry.elixir",
-      "sentry.sdk.version" => @sdk_version
+      "sentry.sdk.version" => @sdk_version,
+      "sentry.is_localhost" => Sentry.Context.request_localhost?()
     }
 
     # Add optional attributes if configured

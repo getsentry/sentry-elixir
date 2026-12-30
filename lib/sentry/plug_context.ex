@@ -206,6 +206,7 @@ defmodule Sentry.PlugContext do
 
       request = build_request_interface_data(conn, opts)
       Sentry.Context.set_request_context(request)
+      Sentry.Context.put_request_host(conn.host)
       conn
     end
   end
