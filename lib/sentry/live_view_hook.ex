@@ -111,6 +111,11 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
 
     def on_mount(opts, :not_mounted_at_router, _session, socket) when is_list(opts) do
       store_scrubber(opts)
+
+      if Phoenix.LiveView.connected?(socket) do
+        socket |> get_connect_info_if_root(:uri) |> uri_host() |> Context.put_request_host()
+      end
+
       {:cont, socket}
     end
 

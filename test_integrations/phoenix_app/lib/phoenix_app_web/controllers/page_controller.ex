@@ -25,6 +25,12 @@ defmodule PhoenixAppWeb.PageController do
     render(conn, :home, layout: false)
   end
 
+  def metrics_live(conn, _params) do
+    conn
+    |> put_layout(false)
+    |> Phoenix.LiveView.Controller.live_render(PhoenixAppWeb.MetricsLive)
+  end
+
   def exception(_conn, _params) do
     raise "Test exception"
   end

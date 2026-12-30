@@ -35,6 +35,7 @@ defmodule PhoenixAppWeb.Router do
     get "/transaction", PageController, :transaction
     get "/nested-spans", PageController, :nested_spans
     get "/metrics", PageController, :metrics
+    get "/metrics/embedded", PageController, :metrics_live
     get "/logs", PageController, :logs_demo
     get "/logs-with-structs", PageController, :logs_with_structs
 
