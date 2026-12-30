@@ -352,7 +352,9 @@ defmodule Sentry.Context do
   end
 
   defp loopback_ipv6?(host) do
-    address = host |> String.trim_leading("[") |> String.trim_trailing("]") |> to_charlist()
+    address =
+      host |> String.trim_leading("[") |> String.trim_trailing("]") |> :binary.bin_to_list()
+
     :inet.parse_ipv6strict_address(address) == {:ok, {0, 0, 0, 0, 0, 0, 0, 1}}
   end
 

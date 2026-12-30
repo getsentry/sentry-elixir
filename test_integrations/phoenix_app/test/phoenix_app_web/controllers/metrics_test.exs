@@ -1,3 +1,11 @@
+defmodule Sentry.Integrations.Phoenix.MetricsTest.ProxiedEndpoint do
+  use Plug.Builder
+
+  plug Plug.RewriteOn, [:x_forwarded_host]
+  plug Sentry.PlugContext
+  plug PhoenixAppWeb.Endpoint
+end
+
 defmodule Sentry.Integrations.Phoenix.MetricsTest do
   use PhoenixAppWeb.ConnCase, async: false
 
@@ -72,6 +80,22 @@ defmodule Sentry.Integrations.Phoenix.MetricsTest do
 
       assert traced1.trace_id != traced2.trace_id
     end
+  end
+
+  describe "requests forwarded by a proxy" do
+    test "are served when the forwarded host is not valid UTF-8" do
+      server = start_supervised!({Bandit, plug: __MODULE__.ProxiedEndpoint, port: 0})
+      {:ok, {_address, port}} = ThousandIsland.listener_info(server)
+
+      assert request_status(port, ~c"shop.example.com") == 200
+      assert request_status(port, [0xFF | ~c".example.com"]) == 200
+    end
+  end
+
+  defp request_status(port, forwarded_host) do
+    request = {"http://localhost:#{port}/metrics", [{~c"x-forwarded-host", forwarded_host}]}
+    {:ok, {{_version, status, _reason}, _headers, _body}} = :httpc.request(:get, request, [], [])
+    status
   end
 
   defp pop_metrics do
