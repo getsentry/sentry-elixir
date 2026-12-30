@@ -789,9 +789,9 @@ defmodule Sentry.Config do
       default: true,
       doc: """
       Whether to compress envelopes before sending them to Sentry. The SDK uses
-      zstd on OTP 28+ and gzip on older OTP versions, and switches to gzip if
-      Sentry rejects zstd (self-hosted Relay before 24.10.0). Set it to `false`
-      to send uncompressed bodies, for example when a test server reads them.
+      zstd on OTP 28+ when the DSN host is `sentry.io` or a subdomain of it, and
+      gzip otherwise. Set it to `false` to send uncompressed bodies, for example
+      when a test server reads them.
       *Available since v14.3.0*.
       """
     ],

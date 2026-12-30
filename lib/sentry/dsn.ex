@@ -81,6 +81,13 @@ defmodule Sentry.DSN do
     {:error, "expected :dsn to be a string or nil, got: #{inspect(other)}"}
   end
 
+  # Whether the DSN points at Sentry's SaaS, not at a self-hosted Sentry, a Relay, or a proxy.
+  @spec sentry_saas?(t()) :: boolean()
+  def sentry_saas?(%__MODULE__{endpoint_uri: endpoint_uri}) do
+    host = URI.parse(endpoint_uri).host
+    host == "sentry.io" or String.ends_with?(host, ".sentry.io")
+  end
+
   ## Helpers
 
   # Extract org ID from host (e.g., "o123.ingest.sentry.io" -> "123")

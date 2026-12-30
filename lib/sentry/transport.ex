@@ -9,6 +9,7 @@ defmodule Sentry.Transport do
     ClientError,
     ClientReport,
     Config,
+    DSN,
     Envelope,
     Event,
     LogBatch,
@@ -26,9 +27,9 @@ defmodule Sentry.Transport do
   # `:zstd` is part of OTP 28+.
   @compile {:no_warn_undefined, :zstd}
 
-  # Set once Sentry answers a zstd body with 415 (self-hosted Relay before 24.10.0),
-  # so that the rest of this VM's lifetime uses gzip.
-  @zstd_rejected_key {__MODULE__, :zstd_rejected}
+  # `:zstd` compresses each binary that it gets in one NIF call on a normal scheduler,
+  # so larger bodies are split to let other processes run in between.
+  @zstd_chunk_size 64 * 1024
 
   @spec default_retries() :: [pos_integer(), ...]
   def default_retries do
@@ -54,15 +55,16 @@ defmodule Sentry.Transport do
 
   # Limits are re-applied before every attempt, because a response handled while
   # we slept may have introduced one. Retries recurse with the already-filtered
-  # envelope, so each pass only reports the items it newly discards.
-  defp post_envelope_with_retries(client, envelope, retries_left) do
+  # envelope, so each pass only reports the items it newly discards. They also
+  # pass on the last payload, so an unchanged envelope is encoded only once.
+  defp post_envelope_with_retries(client, envelope, retries_left, last_payload \\ nil) do
     case filter_rate_limited(envelope) do
       {:send, filtered_envelope, discarded_items} ->
         record_discarded_envelope_items(:ratelimit_backoff, discarded_items)
 
-        case Envelope.to_binary(filtered_envelope) do
-          {:ok, body} ->
-            post_filtered_envelope(client, filtered_envelope, body, retries_left)
+        case encode_payload(filtered_envelope, discarded_items, content_encoding(), last_payload) do
+          {:ok, payload} ->
+            post_filtered_envelope(client, filtered_envelope, payload, retries_left)
 
           {:error, reason} ->
             {:error, ClientError.new({:invalid_json, reason})}
@@ -74,10 +76,22 @@ defmodule Sentry.Transport do
     end
   end
 
-  defp post_filtered_envelope(client, %Envelope{items: items} = envelope, body, retries_left) do
-    {endpoint, headers} = get_endpoint_and_headers()
+  defp encode_payload(_envelope, [], encoding, {encoding, _body} = last_payload) do
+    {:ok, last_payload}
+  end
 
-    case compressed_request(client, endpoint, headers, body, content_encoding()) do
+  defp encode_payload(envelope, _discarded_items, encoding, _last_payload) do
+    with {:ok, body} <- Envelope.to_binary(envelope) do
+      {:ok, {encoding, compress(encoding, body)}}
+    end
+  end
+
+  defp post_filtered_envelope(client, %Envelope{items: items} = envelope, payload, retries_left) do
+    {encoding, body} = payload
+    {endpoint, headers} = get_endpoint_and_headers()
+    headers = if encoding, do: [{"Content-Encoding", encoding} | headers], else: headers
+
+    case request(client, endpoint, headers, body) do
       {:ok, id} ->
         {:ok, id}
 
@@ -93,7 +107,7 @@ defmodule Sentry.Transport do
       {:error, _reason} when retries_left != [] ->
         [sleep_interval | retries_left] = retries_left
         Process.sleep(sleep_interval)
-        post_envelope_with_retries(client, envelope, retries_left)
+        post_envelope_with_retries(client, envelope, retries_left, payload)
 
       {:error, {:http, {status, headers, body}}} ->
         record_discarded_envelope_items(:send_error, items)
@@ -225,33 +239,27 @@ defmodule Sentry.Transport do
     end)
   end
 
+  # Self-hosted Relay before 24.10.0 rejects zstd, and the DSN does not tell its version.
   defp content_encoding do
     cond do
       not Config.http_compression?() -> nil
-      Code.ensure_loaded?(:zstd) and not :persistent_term.get(@zstd_rejected_key, false) -> "zstd"
+      Code.ensure_loaded?(:zstd) and DSN.sentry_saas?(Config.dsn()) -> "zstd"
       true -> "gzip"
     end
   end
 
-  defp compressed_request(client, endpoint, headers, body, nil) do
-    request(client, endpoint, headers, body)
-  end
-
-  defp compressed_request(client, endpoint, headers, body, encoding) do
-    headers = [{"Content-Encoding", encoding} | headers]
-
-    case request(client, endpoint, headers, compress(encoding, body)) do
-      {:error, {:http, {415, _headers, _body}}} when encoding == "zstd" ->
-        :persistent_term.put(@zstd_rejected_key, true)
-        compressed_request(client, endpoint, tl(headers), body, "gzip")
-
-      result ->
-        result
-    end
-  end
-
+  defp compress(nil, body), do: body
   defp compress("gzip", body), do: :zlib.gzip(body)
-  defp compress("zstd", body), do: IO.iodata_to_binary(:zstd.compress(body))
+
+  defp compress("zstd", body) do
+    body |> zstd_chunks() |> :zstd.compress() |> IO.iodata_to_binary()
+  end
+
+  defp zstd_chunks(<<chunk::binary-size(@zstd_chunk_size), rest::binary>>) when rest != "" do
+    [chunk | zstd_chunks(rest)]
+  end
+
+  defp zstd_chunks(rest), do: [rest]
 
   defp get_endpoint_and_headers do
     %Sentry.DSN{} = dsn = Config.dsn()
