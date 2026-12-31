@@ -53,9 +53,25 @@ defmodule Sentry.ConfigTest do
       end
 
       # Userinfo is missing.
-      for dsn <- ["https://app.getsentry.com/1", "https://@app.getsentry.com/1"] do
+      for dsn <- [
+            "https://app.getsentry.com/1",
+            "https://@app.getsentry.com/1",
+            "https://:secret@app.getsentry.com/1"
+          ] do
         assert_raise ArgumentError, ~r/missing user info in the DSN URI/, fn ->
           Config.validate!(dsn: dsn)
+        end
+      end
+
+      # Host is missing.
+      assert_raise ArgumentError, ~r/missing host in the DSN URI/, fn ->
+        Config.validate!(dsn: "https://public@/1")
+      end
+
+      # Project ID must be a positive integer.
+      for project_id <- ["0", "-1", "+1"] do
+        assert_raise ArgumentError, ~r/DSN path to end with an integer project ID/, fn ->
+          Config.validate!(dsn: "https://public:secret@app.getsentry.com/#{project_id}")
         end
       end
     end

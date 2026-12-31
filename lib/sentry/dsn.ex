@@ -49,6 +49,10 @@ defmodule Sentry.DSN do
       throw("missing project ID at the end of the DSN URI: #{inspect(dsn)}")
     end
 
+    unless is_binary(uri.host) and uri.host != "" do
+      throw("missing host in the DSN URI: #{inspect(dsn)}")
+    end
+
     unless is_binary(uri.userinfo) do
       throw("missing user info in the DSN URI: #{inspect(dsn)}")
     end
@@ -58,6 +62,10 @@ defmodule Sentry.DSN do
         [public, secret] -> {public, secret}
         [public] -> {public, nil}
       end
+
+    if public_key == "" do
+      throw("missing user info in the DSN URI: #{inspect(dsn)}")
+    end
 
     with {:ok, {base_path, project_id}} <- pop_project_id(uri.path) do
       new_path = Enum.join([base_path, "api", project_id, "envelope"], "/") <> "/"
@@ -98,11 +106,18 @@ defmodule Sentry.DSN do
     {project_id, path} = List.pop_at(path, -1)
 
     case Integer.parse(project_id) do
-      {_project_id, ""} ->
-        {:ok, {Enum.join(path, "/"), project_id}}
+      {parsed_project_id, ""}
+      when parsed_project_id > 0 ->
+        if String.match?(project_id, ~r/^\d+$/) do
+          {:ok, {Enum.join(path, "/"), project_id}}
+        else
+          {:error,
+           "expected the DSN path to end with an integer project ID, got: #{inspect(project_id)}"}
+        end
 
       _other ->
-        {:error, "expected the DSN path to end with an integer project ID, got: #{inspect(path)}"}
+        {:error,
+         "expected the DSN path to end with an integer project ID, got: #{inspect(project_id)}"}
     end
   end
 end
